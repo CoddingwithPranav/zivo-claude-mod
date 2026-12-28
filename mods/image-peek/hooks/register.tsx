@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Tile } from '../types'
-import { bytesOf, fileOf, hasPictures, layOut, readPpm, tagsIn, toCells } from './picture'
+import { bytesOf, fileOf, drawingFor, layOut, readPpm, tagsIn, toCells } from './picture'
 import type { Pixels } from './picture'
 
 const tiles = atom({ plugin: 'image-peek', key: 'tiles' } as const, [] as Tile[], { shape: 'tiles-1' })
@@ -40,7 +40,7 @@ const run = ($: EngineInterface, script: string, ...args: string[]) =>
   $.process.run(['sh', '-c', script, 'sh', ...args], { timeoutMs: CONVERT_MS })
 
 let folder: { session: string; path: string } | undefined
-let isDrawn: boolean | undefined
+let drawing: ReturnType<typeof drawingFor> | undefined
 let isLooking = false
 let last = ''
 /** The small copies, by file. Too big for the state, and quick to make again. */
@@ -69,10 +69,14 @@ const cacheFolder = async ($: EngineInterface): Promise<string | undefined> => {
 const namesIn = async ($: EngineInterface, path: string | undefined): Promise<string[]> =>
   path === undefined ? [] : (await $.fs.list(path).catch(() => [])).filter(entry => entry.kind === 'file').map(entry => entry.name)
 
-const drawsPictures = async ($: EngineInterface): Promise<boolean> => {
-  isDrawn ??= hasPictures({
+const howToDraw = async ($: EngineInterface): Promise<ReturnType<typeof drawingFor>> => {
+  drawing ??= drawingFor({
     IMAGE_PEEK_PICTURES: await $.env.get('IMAGE_PEEK_PICTURES'),
     CLAUDE_CODE_FORCE_TERMINAL_IMAGES: await $.env.get('CLAUDE_CODE_FORCE_TERMINAL_IMAGES'),
+    CLAUDE_CODE_IMAGE_THUMBNAILS: await $.env.get('CLAUDE_CODE_IMAGE_THUMBNAILS'),
+    CLAUDE_CODE_USE_BEDROCK: await $.env.get('CLAUDE_CODE_USE_BEDROCK'),
+    CLAUDE_CODE_USE_VERTEX: await $.env.get('CLAUDE_CODE_USE_VERTEX'),
+    CLAUDE_CODE_USE_FOUNDRY: await $.env.get('CLAUDE_CODE_USE_FOUNDRY'),
     TMUX: await $.env.get('TMUX'),
     STY: await $.env.get('STY'),
     CLAUDE_CODE_SESSION_KIND: await $.env.get('CLAUDE_CODE_SESSION_KIND'),
@@ -81,7 +85,7 @@ const drawsPictures = async ($: EngineInterface): Promise<boolean> => {
     TERM: await $.env.get('TERM'),
     TERM_PROGRAM: await $.env.get('TERM_PROGRAM'),
   })
-  return isDrawn
+  return drawing
 }
 
 const tileFor = async ($: EngineInterface, n: number, path: string): Promise<Tile> => {
@@ -100,7 +104,7 @@ const tileFor = async ($: EngineInterface, n: number, path: string): Promise<Til
     } else {
       pixels.set(path, small)
       tile.size = { width: small.width, height: small.height }
-      if (await drawsPictures($)) tile.png = await pngOf($, path)
+      if ((await howToDraw($)) === 'pictures') tile.png = await pngOf($, path)
     }
   }
   done.set(path, tile)
@@ -159,7 +163,8 @@ export const register: Register = on => {
       immediate: true,
       isTerminalOnly: true,
     })
-    $.clock.every(LOOK_MS, () => void look($))
+    // Where Claude Code shows the pastes itself, only `/peek` is left to do.
+    if ((await howToDraw($)) !== 'none') $.clock.every(LOOK_MS, () => void look($))
     return started
   })
 

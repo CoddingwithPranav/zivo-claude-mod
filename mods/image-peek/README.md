@@ -27,15 +27,16 @@ It needs ImageMagick or ffmpeg to read the pictures, and draws in the terminal o
 
 PNG, WebP, JPEG and whatever else your converter reads all work.
 
-## Sharpness
+## In your terminal
 
-Claude Code draws real pictures in Ghostty and kitty. Everywhere else, foot and tmux included, the thumbnail is made of colored blocks, four pixels to a character: enough to recognise a screenshot, not to read it. That is what the `↗` is for. No mod can do better there, because Claude Code only sends real pictures to terminals it knows.
+- **Ghostty and kitty:** Claude Code (2.1.353 and later) shows real pictures of your pastes itself, so image-peek draws nothing there and only adds `/peek`. For image-peek's larger tiles instead, start Claude Code with `CLAUDE_CODE_IMAGE_THUMBNAILS=0`, which also turns off the pictures in the conversation.
+- **Everywhere else, foot and tmux included:** the thumbnail is made of colored blocks, four pixels to a character: enough to recognise a screenshot, not to read it. That is what the `↗` is for. No mod can do better there, because Claude Code only sends real pictures to terminals it knows.
 
-If the guess is wrong for your terminal, start Claude Code with `IMAGE_PEEK_PICTURES=on` or `off`.
+If the guess is wrong for your terminal, `IMAGE_PEEK_PICTURES=on` draws real pictures and `off` draws blocks.
 
 ## What it touches
 
-It makes no network requests. Four times a second it reads the prompt for `[Image #n]` tags. For each one it reads the file Claude Code cached and runs the converter on it. In Ghostty and kitty it also writes a PNG copy of other formats beside the cache, in the session's temporary folder.
+It makes no network requests. Four times a second it reads the prompt for `[Image #n]` tags. For each one it reads the file Claude Code cached and runs the converter on it. Where it draws real pictures it also writes a PNG copy of other formats beside the cache, in the session's temporary folder.
 
 ## Credits
 

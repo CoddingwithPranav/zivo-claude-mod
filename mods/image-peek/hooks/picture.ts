@@ -142,6 +142,10 @@ export const toCells = ({ width, height, rgb }: Pixels, { columns, rows }: Cells
 type Env = {
   IMAGE_PEEK_PICTURES?: string | undefined
   CLAUDE_CODE_FORCE_TERMINAL_IMAGES?: string | undefined
+  CLAUDE_CODE_IMAGE_THUMBNAILS?: string | undefined
+  CLAUDE_CODE_USE_BEDROCK?: string | undefined
+  CLAUDE_CODE_USE_VERTEX?: string | undefined
+  CLAUDE_CODE_USE_FOUNDRY?: string | undefined
   TMUX?: string | undefined
   STY?: string | undefined
   CLAUDE_CODE_SESSION_KIND?: string | undefined
@@ -152,14 +156,25 @@ type Env = {
 }
 
 /**
- * Whether Claude Code draws real pictures here. It does not say, so this goes by
- * the terminal: Ghostty and kitty, but not inside tmux or screen, nor in a
- * background session. `IMAGE_PEEK_PICTURES` set to `on` or `off` decides instead.
+ * Whether Claude Code can draw real pictures here. It does not say, so this goes
+ * by the terminal: Ghostty and kitty, but not inside tmux or screen, nor in a
+ * background session.
  */
-export const hasPictures = (env: Env): boolean => {
-  if (env.IMAGE_PEEK_PICTURES === 'on') return true
-  if (env.IMAGE_PEEK_PICTURES === 'off') return false
+const hasPictures = (env: Env): boolean => {
   if (env.CLAUDE_CODE_FORCE_TERMINAL_IMAGES) return true
   if (env.TMUX || env.STY || env.CLAUDE_CODE_SESSION_KIND === 'bg') return false
   return Boolean(env.KITTY_WINDOW_ID || env.GHOSTTY_RESOURCES_DIR) || /kitty|ghostty/i.test(`${env.TERM} ${env.TERM_PROGRAM}`)
+}
+
+/**
+ * What the thumbnails are made of. `none` where Claude Code shows its own, which
+ * it does (since 2.1.353) wherever it can draw pictures, or a paste would show
+ * twice. `IMAGE_PEEK_PICTURES` set to `on` or `off` decides instead.
+ */
+export const drawingFor = (env: Env): 'pictures' | 'blocks' | 'none' => {
+  if (env.IMAGE_PEEK_PICTURES === 'on') return 'pictures'
+  if (env.IMAGE_PEEK_PICTURES === 'off' || !hasPictures(env)) return 'blocks'
+  const isOff = /^(0|false|no|off)$/i.test(env.CLAUDE_CODE_IMAGE_THUMBNAILS ?? '')
+  const isElsewhere = Boolean(env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY)
+  return isOff || isElsewhere ? 'pictures' : 'none'
 }

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { fileOf, hasPictures, layOut, readPpm, tagsIn, toCells } from '../hooks/picture'
+import { drawingFor, fileOf, layOut, readPpm, tagsIn, toCells } from '../hooks/picture'
 
 const ppm = (width: number, height: number, rgb: number[]) =>
   Uint8Array.from([...[...`P6\n${width} ${height}\n255\n`].map(letter => letter.charCodeAt(0)), ...rgb])
@@ -60,12 +60,15 @@ test('all tiles together stay within the colors a terminal paints exactly', () =
   expect(boxes.reduce((sum, box) => sum + box.columns * box.rows, 0)).toBeLessThan(1025)
 })
 
-test('real pictures are for terminals that draw them', () => {
-  expect(hasPictures({ TERM: 'foot' })).toBe(false)
-  expect(hasPictures({ TERM: 'xterm-kitty' })).toBe(true)
-  expect(hasPictures({ TERM_PROGRAM: 'ghostty' })).toBe(true)
-  expect(hasPictures({ TERM_PROGRAM: 'ghostty', TMUX: '/tmp/x' })).toBe(false)
-  expect(hasPictures({ TERM_PROGRAM: 'ghostty', IMAGE_PEEK_PICTURES: 'off' })).toBe(false)
+test('the drawing goes by the terminal, and leaves Claude Code its own previews', () => {
+  expect(drawingFor({ TERM: 'foot' })).toBe('blocks')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty', TMUX: '/tmp/x' })).toBe('blocks')
+  expect(drawingFor({ TERM: 'xterm-kitty' })).toBe('none')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty' })).toBe('none')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty', CLAUDE_CODE_IMAGE_THUMBNAILS: '0' })).toBe('pictures')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty', CLAUDE_CODE_USE_BEDROCK: '1' })).toBe('pictures')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty', IMAGE_PEEK_PICTURES: 'on' })).toBe('pictures')
+  expect(drawingFor({ TERM_PROGRAM: 'ghostty', IMAGE_PEEK_PICTURES: 'off' })).toBe('blocks')
 })
 
 type On = Parameters<TestBody>[1]
@@ -162,7 +165,7 @@ test('without a converter the tile says what to install', async ($, on) => {
   await ui.unmount()
 })
 
-test('in Ghostty a WebP is drawn as a real picture from a PNG copy', async ($, on) => {
+test('in Ghostty a paste is not drawn a second time', async ($, on) => {
   const clock = mock.clock(on)
   const state = session(on, 's5', { TERM_PROGRAM: 'ghostty' })
   await $.session.start(START)
@@ -170,7 +173,19 @@ test('in Ghostty a WebP is drawn as a real picture from a PNG copy', async ($, o
   state.draft = '[Image #1]'
   state.files = ['1.webp']
   await clock.advance(300)
-  expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: '/tmp/claude-1000/-work/s5/image-peek-1.webp.png', format: 'png' })
+  expect(await ui.find({ key: 'tile:1' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test("with Claude Code's previews off, a WebP is drawn from a PNG copy", async ($, on) => {
+  const clock = mock.clock(on)
+  const state = session(on, 's7', { TERM_PROGRAM: 'ghostty', CLAUDE_CODE_IMAGE_THUMBNAILS: '0' })
+  await $.session.start(START)
+  const ui = await $.ui.mount(BAND)
+  state.draft = '[Image #1]'
+  state.files = ['1.webp']
+  await clock.advance(300)
+  expect((await ui.find({ type: 'Image' }))?.props.source).toEqual({ file: '/tmp/claude-1000/-work/s7/image-peek-1.webp.png', format: 'png' })
   await ui.unmount()
 })
 
