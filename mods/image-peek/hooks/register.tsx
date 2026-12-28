@@ -18,9 +18,9 @@ const NO_CONVERTER = 3
 const THUMBNAIL = `
 im=$(command -v magick || command -v convert)
 if [ -n "$im" ]; then
-  "$im" "$1[0]" -auto-orient -background black -flatten -thumbnail '160x64>' -depth 8 ppm:- | base64 | tr -d '\\n'
+  "$im" "$1[0]" -auto-orient -background black -flatten -thumbnail '384x144>' -unsharp 0x1 -depth 8 ppm:- | base64 | tr -d '\\n'
 elif command -v ffmpeg >/dev/null; then
-  ffmpeg -v error -i "$1" -frames:v 1 -vf 'scale=160:64:force_original_aspect_ratio=decrease' -f image2pipe -c:v ppm - | base64 | tr -d '\\n'
+  ffmpeg -v error -i "$1" -frames:v 1 -vf 'scale=384:144:force_original_aspect_ratio=decrease,unsharp=5:5:0.8' -f image2pipe -c:v ppm - | base64 | tr -d '\\n'
 else
   exit ${NO_CONVERTER}
 fi`

@@ -3,8 +3,10 @@ export type Size = { width: number; height: number }
 export type Cells = { columns: number; rows: number }
 export type Pixels = Size & { rgb: Uint8Array }
 
-const TALLEST = 8
-const WIDEST = 40
+const TALLEST = 12
+const WIDEST = 64
+// A terminal paints this many pairs of colors exactly, and each cell is one.
+const MOST_CELLS = 1024
 const NARROWEST = 6
 /** The border's two rows and the label's one. */
 export const FRAME_ROWS = 3
@@ -61,7 +63,8 @@ export const layOut = (sizes: readonly (Size | null)[], maxRows: number, maxColu
   if (tallest < 1) return []
   for (let rows = tallest; rows >= 2; rows -= 1) {
     const boxes = sizes.map(size => boxFor(size, rows))
-    if (widthOf(boxes, 0) <= maxColumns) return boxes
+    const cells = boxes.reduce((sum, box) => sum + box.columns * box.rows, 0)
+    if (widthOf(boxes, 0) <= maxColumns && cells <= MOST_CELLS) return boxes
   }
   const boxes = sizes.map(size => boxFor(size, Math.min(2, tallest)))
   let count = boxes.length
@@ -69,31 +72,69 @@ export const layOut = (sizes: readonly (Size | null)[], maxRows: number, maxColu
   return boxes.slice(0, count)
 }
 
-/**
- * A `Raster`'s cells: each is an upper half block, so it shows two pixels, the
- * top one as its color and the bottom one as its background.
- */
+// A cell is four pixels: top left, top right, bottom left, bottom right. Each
+// glyph fills some of them with its color and leaves the rest to its background.
+// The other splits are these with the two colors swapped. The half block comes
+// first, so it also stands for a cell of one color.
+const SPLITS: readonly (readonly [glyph: number, filled: readonly boolean[]])[] = [
+  [0x2580, [true, true, false, false]],
+  [0x258c, [true, false, true, false]],
+  [0x259e, [false, true, true, false]],
+  [0x2598, [true, false, false, false]],
+  [0x259d, [false, true, false, false]],
+  [0x2596, [false, false, true, false]],
+  [0x259b, [true, true, true, false]],
+]
+
+type Color = readonly [number, number, number]
+
+const averageOf = (colors: readonly Color[]): Color => {
+  const sum = [0, 0, 0]
+  for (const color of colors) for (let c = 0; c < 3; c += 1) sum[c]! += color[c]!
+  return [sum[0]! / colors.length, sum[1]! / colors.length, sum[2]! / colors.length]
+}
+const farFrom = (a: Color, b: Color): number => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+const wordOf = (color: Color): number => color.reduce((word, one) => word * 256 + Math.round(one), 0)
+
+/** The glyph and two colors that come closest to a cell's four pixels. */
+const bestSplit = (four: readonly Color[]): [glyph: number, front: number, back: number] => {
+  let best: [number, number, number] = [0x2580, 0, 0]
+  let least = Infinity
+  for (const [glyph, filled] of SPLITS) {
+    const front = averageOf(four.filter((_, i) => filled[i]))
+    const back = averageOf(four.filter((_, i) => !filled[i]))
+    const off = four.reduce((sum, color, i) => sum + farFrom(color, filled[i] ? front : back), 0)
+    if (off < least) {
+      least = off
+      best = [glyph, wordOf(front), wordOf(back)]
+    }
+  }
+  return best
+}
+
+/** A `Raster`'s cells for a picture, two pixels wide and two tall each. */
 export const toCells = ({ width, height, rgb }: Pixels, { columns, rows }: Cells): string => {
   const span = (at: number, of: number, size: number): [number, number] => {
     const from = Math.min(size - 1, Math.floor((at * size) / of))
-    return [from, Math.max(from + 1, Math.floor(((at + 1) * size) / of))]
+    return [from, Math.min(size, Math.max(from + 1, Math.floor(((at + 1) * size) / of)))]
   }
-  const colorAt = (column: number, line: number): number => {
-    const [left, right] = span(column, columns, width)
+  const colorAt = (column: number, line: number): Color => {
+    const [left, right] = span(column, columns * 2, width)
     const [top, bottom] = span(line, rows * 2, height)
-    const sum = [0, 0, 0]
+    const under: Color[] = []
     for (let y = top; y < bottom; y += 1) {
       for (let x = left; x < right; x += 1) {
-        for (let c = 0; c < 3; c += 1) sum[c]! += rgb[(y * width + x) * 3 + c]!
+        const at = (y * width + x) * 3
+        under.push([rgb[at]!, rgb[at + 1]!, rgb[at + 2]!])
       }
     }
-    const count = (right - left) * (bottom - top)
-    return sum.reduce((color, one) => color * 256 + Math.round(one / count), 0)
+    return averageOf(under)
   }
   const words = new Uint32Array(columns * rows * 3)
   for (let i = 0; i < columns * rows; i += 1) {
-    const line = Math.floor(i / columns) * 2
-    words.set([0x2580, colorAt(i % columns, line), colorAt(i % columns, line + 1)], i * 3)
+    const x = (i % columns) * 2
+    const y = Math.floor(i / columns) * 2
+    words.set(bestSplit([colorAt(x, y), colorAt(x + 1, y), colorAt(x, y + 1), colorAt(x + 1, y + 1)]), i * 3)
   }
   return base64Of(new Uint8Array(words.buffer))
 }

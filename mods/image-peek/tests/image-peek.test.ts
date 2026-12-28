@@ -31,12 +31,33 @@ test('a cell shows two pixels, one above the other', () => {
   expect([...new Uint32Array(bytes.buffer)]).toEqual([0x2580, 0xff0000, 0x0000ff])
 })
 
+/** The cells of a one-cell raster: glyph, color, background. */
+const cellOf = (rgb: number[], width: number, height: number) =>
+  [...new Uint32Array(Uint8Array.from(atob(toCells({ width, height, rgb: Uint8Array.from(rgb) }, { columns: 1, rows: 1 })), one => one.charCodeAt(0)).buffer)]
+
+test('a cell shows four pixels, split where two colors fit them best', () => {
+  const [w, k] = [[255, 255, 255], [0, 0, 0]] as const
+  // Left and right halves, a corner, and a diagonal.
+  expect(cellOf([...w, ...k, ...w, ...k], 2, 2)).toEqual([0x258c, 0xffffff, 0])
+  expect(cellOf([...w, ...k, ...k, ...k], 2, 2)).toEqual([0x2598, 0xffffff, 0])
+  expect(cellOf([...k, ...w, ...w, ...k], 2, 2)).toEqual([0x259e, 0xffffff, 0])
+  expect(cellOf([...w, ...w, ...w, ...k], 2, 2)).toEqual([0x259b, 0xffffff, 0])
+  // One color all over.
+  expect(cellOf([...w, ...w, ...w, ...w], 2, 2)).toEqual([0x2580, 0xffffff, 0xffffff])
+})
+
 test('tiles keep their shape, shrink to fit, and then leave some out', () => {
-  expect(layOut([SQUARE], 20, 100)).toEqual([{ columns: 16, rows: 8 }])
-  expect(layOut([{ width: 4000, height: 100 }], 20, 100)).toEqual([{ columns: 40, rows: 1 }])
+  expect(layOut([SQUARE], 20, 100)).toEqual([{ columns: 24, rows: 12 }])
+  expect(layOut([{ width: 4000, height: 100 }], 20, 100)).toEqual([{ columns: 64, rows: 1 }])
   expect(layOut([SQUARE, SQUARE, SQUARE], 20, 40).map(box => box.rows)).toEqual([5, 5, 5])
   expect(layOut(Array(10).fill(SQUARE), 20, 40)).toHaveLength(4)
   expect(layOut([SQUARE], 3, 100)).toEqual([])
+})
+
+test('all tiles together stay within the colors a terminal paints exactly', () => {
+  const boxes = layOut(Array(4).fill({ width: 1920, height: 1080 }), 40, 400)
+  expect(boxes).toHaveLength(4)
+  expect(boxes.reduce((sum, box) => sum + box.columns * box.rows, 0)).toBeLessThan(1025)
 })
 
 test('real pictures are for terminals that draw them', () => {
