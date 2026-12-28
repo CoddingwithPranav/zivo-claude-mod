@@ -1,0 +1,22 @@
+{
+  "name": "zivo-claude-mod",
+  "owner": { "name": "Pranav Mishra", "url": "https://github.com/CoddingwithPranav" },
+  "metadata": { "description": "Mods for Claude Code in the terminal" },
+  "plugins": [
+    {
+      "name": "image-peek",
+      "source": "./mods/image-peek",
+      "description": "See the images you paste as thumbnails above the prompt, and open any of them full size"
+    },
+    {
+      "name": "code-explorer",
+      "source": "./mods/code-explorer",
+      "description": "A file explorer beside the chat that shows, live, which files Claude reads and edits"
+    },
+    {
+      "name": "lazygit",
+      "source": "./mods/lazygit",
+      "description": "/lg opens lazygit on the repository you are in"
+    }
+  ]
+}

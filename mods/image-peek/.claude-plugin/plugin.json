@@ -1,0 +1,8 @@
+{
+  "name": "image-peek",
+  "version": "0.1.0",
+  "description": "See the images you paste into Claude Code as thumbnails above the prompt, and open any of them full size",
+  "author": { "name": "Pranav Mishra", "url": "https://github.com/CoddingwithPranav" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

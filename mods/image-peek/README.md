@@ -1,0 +1,42 @@
+# image-peek
+
+Shows the images you paste into Claude Code as thumbnails above the prompt, so `[Image #1]` is no longer a guess, and opens any of them full size.
+
+```
+╭────────────────────────╮ ╭──────────╮
+│                        │ │          │
+│      (screenshot)      │ │ (photo)  │
+│          #1 ↗          │ │   #2 ↗   │
+╰────────────────────────╯ ╰──────────╯
+❯ why is the header misaligned here [Image #1] vs [Image #2]
+```
+
+## Install
+
+```
+/plugin install image-peek --marketplace CoddingwithPranav/zivo-claude-mod
+```
+
+It needs ImageMagick or ffmpeg to read the pictures, and draws in the terminal only.
+
+## Use
+
+- Paste an image. Its thumbnail appears right away, and goes when you send the prompt or delete the tag.
+- Click `#1 ↗` to open the image in your default viewer.
+- `/peek` opens the latest image of the session, also after it was sent. `/peek 2` opens image 2.
+
+PNG, WebP, JPEG and whatever else your converter reads all work.
+
+## Sharpness
+
+Claude Code draws real pictures in Ghostty and kitty. Everywhere else, foot and tmux included, the thumbnail is made of colored half blocks: enough to tell two screenshots apart, not to read them. That is what the `↗` is for.
+
+If the guess is wrong for your terminal, start Claude Code with `IMAGE_PEEK_PICTURES=on` or `off`.
+
+## What it touches
+
+It makes no network requests. Four times a second it reads the prompt for `[Image #n]` tags. For each one it reads the file Claude Code cached and runs the converter on it. In Ghostty and kitty it also writes a PNG copy of other formats beside the cache, in the session's temporary folder.
+
+## Credits
+
+The idea comes from [claude-image-view](https://github.com/jarrodwatts/claude-image-view) by Jarrod Watts. The code here is written anew.

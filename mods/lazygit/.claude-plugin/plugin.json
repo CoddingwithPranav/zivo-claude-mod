@@ -1,0 +1,10 @@
+{
+  "name": "lazygit",
+  "version": "0.1.0",
+  "description": "/lg opens lazygit on the repository you are in, in a floating window on Omarchy or in the terminal elsewhere",
+  "author": {
+    "name": "Pranav Mishra",
+    "url": "https://github.com/CoddingwithPranav"
+  },
+  "license": "MIT"
+}
