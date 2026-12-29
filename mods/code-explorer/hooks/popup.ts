@@ -41,72 +41,22 @@ take_over() {
 }
 `
 
-// Shows a file, or edits it in the terminal. The editor runs the way git runs it, so that one set with arguments works.
-// Markdown shows as it reads, where glow is installed. `e` and `m` leave less with the letter's code, 101 and 109;
-// an older less has no such keys. LESS could hold -F, which closes at once.
-const SHOW = `
-edit() {
-  local editor=$1 name=$1 one
-  [[ $name != omarchy-launch-editor* ]] || name=$(cat ~/.local/state/omarchy/defaults/editor 2>/dev/null)
-  name=\${name%% *}
-  case \${name##*/} in
-    # These open a window of their own, and this one would close at once.
-    '' | code | code-insiders | codium | cursor | zed | zeditor | subl | sublime_text | plain | gedit | kate)
-      for one in nvim vim vi nano; do command -v $one >/dev/null && editor=$one && name=$one && break; done ;;
-  esac
-  if [[ \${name##*/} == nvim ]]; then
-    [[ $editor != omarchy-launch-editor* ]] || editor=nvim
-    editor+=" --listen $XDG_RUNTIME_DIR/code-explorer-$$.sock"
-    note "$XDG_RUNTIME_DIR/code-explorer-$$.sock"
-  else
-    note '?'
-  fi
-  exec sh -c "$editor \\"\\$1\\"" sh "$2"
-}
-source() {
-  if command -v bat >/dev/null; then
-    bat --color=always --decorations=always --style=header-filename,numbers --paging=never --wrap=never --file-name="\${2#"$PWD/"}" -- "$2" | less -R "-Ps $3"
-  else
-    less -N "-Ps $3" -- "$2"
-  fi
-}
-# Piped, glow would leave the colors out and not know the width; lines longer than 100 are hard to read.
-rendered() {
-  local width=$(tput cols)
-  CLICOLOR_FORCE=1 glow --style dark --width $((width > 100 ? 100 : width)) -- "$2" | less -R "-Ps $3"
-}
-view() {
-  local as=source keys='q close   e edit   / search ' code
-  export LESS= LESSKEY_CONTENT='#command;e quit e'
-  case \${2,,} in
-    *.md | *.markdown | *.mdx) if command -v glow >/dev/null; then
-      as=rendered keys='q close   e edit   m source or preview   / search '
-      LESSKEY_CONTENT+=';m quit m'
-    fi ;;
-  esac
-  while :; do
-    $as "$1" "$2" "$keys"
-    code=$?
-    [ $code != 101 ] || edit "$1" "$2"
-    [ $code = 109 ] || return 0
-    if [ $as = source ]; then as=rendered; else as=source; fi
-  done
-}
-`
-
 // Reads the arguments the window was started with.
 const ARGS = `dir=$1
 mapfile -d '' -t args <"$dir/args"
 set -- "\${args[@]}"
 `
 
-// Runs in the window. $1 is the project, $2 the editor, $dir/answer the pipe to answer on.
+// Runs in the window. $1 is the project, $2 the editor, $3 scripts/viewer.sh, $dir/answer the pipe to answer on.
 // The pipe is held open from the start, so however the window closes, its reader hears the end.
-const PICK = `${ARGS}${ONE}${SHOW}
+const PICK = `${ARGS}${ONE}
+. "$3"
 exec 3>"$dir/answer"
 take_over
 cd "$1" || exit
 if command -v bat >/dev/null; then show='bat --color=always --decorations=always --style=numbers --line-range=:500 -- {}'; else show='head -n 500 -- {}'; fi
+# A picture or a program says what it is, in place of its bytes.
+! have file || show="if head -c 8000 -- {} | LC_ALL=C grep -qaP '\\\\x00'; then file -bL -- {} | fold -s -w \\$FZF_PREVIEW_COLUMNS; else $show; fi"
 mapfile -d '' -t picked < <(
   rg --files --hidden --no-messages --null -g '!.git' | sort -z | fzf --read0 --print0 --expect=ctrl-a,ctrl-e \\
     --scheme=path --style=full --info=inline-right --prompt='> ' --pointer='>' --with-shell='sh -c' \\
@@ -146,10 +96,11 @@ launch "$2"
 cat "$dir/answer"
 `
 
-// $1 is `view` or `edit`, $2 the editor, $3 the file. Nobody waits for this window: it clears up itself.
+// $1 is `view` or `edit`, $2 the editor, $3 the file, $4 scripts/viewer.sh. Nobody waits for this window: it clears up itself.
 const FILE = `${ARGS}
 rm -rf "$dir"
-${ONE}${SHOW}
+${ONE}
+. "$4"
 take_over
 "$1" "$2" "$3"
 `
@@ -164,13 +115,17 @@ export async function canPopUp($: EngineInterface, programs: readonly string[]):
   return $.process.run(['sh', '-c', need]).then(({ exitCode }) => exitCode === 0, () => false)
 }
 
+function viewer($: EngineInterface): string {
+  return `${$.plugin.root}/scripts/viewer.sh`
+}
+
 function sayUnsaved($: EngineInterface): void {
   $.ui.toast('A file is still open in the editor window. Save it or close it first.')
 }
 
 /** Resolves once the person has picked a file, or `undefined` where they closed the window. */
 export async function pickInPopup($: EngineInterface, root: string, editor: string): Promise<Found | undefined> {
-  const { stdout, exitCode } = await $.process.run(['bash', '-c', OPEN, 'bash', PICK, 'Find Files', root, editor], { cwd: root, timeoutMs: WAIT_MS })
+  const { stdout, exitCode } = await $.process.run(['bash', '-c', OPEN, 'bash', PICK, 'Find Files', root, editor, viewer($)], { cwd: root, timeoutMs: WAIT_MS })
   if (exitCode === IS_UNSAVED) sayUnsaved($)
   const [key = '', path = ''] = stdout.split('\0')
   if (path === '') return undefined
@@ -180,6 +135,6 @@ export async function pickInPopup($: EngineInterface, root: string, editor: stri
 
 /** Opens a file in a window and lets go of it: what is changed there shows in the tree by itself. */
 export async function fileInPopup($: EngineInterface, root: string, how: 'view' | 'edit', editor: string, file: string): Promise<void> {
-  const { exitCode } = await $.process.run(['bash', '-c', OPEN_FILE, 'bash', FILE, how === 'view' ? 'View File' : 'Edit File', how, editor, file], { cwd: root })
+  const { exitCode } = await $.process.run(['bash', '-c', OPEN_FILE, 'bash', FILE, how === 'view' ? 'View File' : 'Edit File', how, editor, file, viewer($)], { cwd: root })
   if (exitCode === IS_UNSAVED) sayUnsaved($)
 }

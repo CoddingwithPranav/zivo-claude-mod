@@ -69,7 +69,7 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
     })),
   }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: 0, isLink: false, version: 1 } }))
-  on('fs.read', () => ({ value: 'const a = 1\n' }))
+  on('fs.read', (_, e) => ({ value: e.path.endsWith('.zip') ? 'PK\0\0' : 'const a = 1\n' }))
   on('ui.log', () => ({ value: undefined }) as never)
   on('prompt.read', () => ({ value: disk.prompt }))
   on('prompt.fill', (_, { text, cursor }) => {
@@ -81,9 +81,10 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
       // systemd rewrites what stands on this line, so only the names of plain files may.
       expect(e.argv[2]).toContain('--title="$1" bash "$dir/run" "$dir" </dev/null')
       if (disk.isUnsaved) return said('', 4)
-      disk.windows.push(e.argv.slice(-3).join(' '))
+      disk.windows.push(e.argv.slice(-4, -1).join(' '))
       return said(disk.found)
     }
+    if (e.argv[1]?.endsWith('/scripts/viewer.sh')) return said(`Zip archive\n${e.argv[2]}: a.txt\n`)
     if (e.argv[0] === 'rg') return said(['src/deep/cart.ts', 'docs/a.md', 'app.ts'].map(path => `${path}\0`).join(''))
     if (e.argv.includes('check-ignore')) return said('', 1)
     if (e.argv.includes('status')) return said(disk.status)
@@ -495,5 +496,19 @@ test('a window with unsaved changes keeps another from opening, and the person i
   expect(disk.windows).toEqual([])
   expect(toasts.length).toBe(2)
   expect(toasts[0]).toContain('Save it or close it first')
+  await ui.unmount()
+})
+
+test('without a desktop a binary file says what is in it', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, {})
+  const disk = project(on)
+  disk.files[''] = ['app.ts', 'pack.zip']
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  await ui.press({ key: 'open:pack.zip' })
+  expect((await ui.find({ type: 'Code' }))?.text).toContain('/work/pack.zip: a.txt')
+  expect(await ui.find({ type: 'Text', text: /Binary file/ })).toBeDefined()
   await ui.unmount()
 })

@@ -14,16 +14,27 @@ export const MAX_ROWS = 1000
 const MAX_PER_FOLDER = 300
 const GIT_TIMEOUT_MS = 8000
 const REFRESH_MS = 3000
+const DETAILS_TIMEOUT_MS = 8000
 
 /** What `next` changes of `now`; `now` itself where that is nothing, so that nothing is drawn again. */
 export const changed = <T>(now: T, next: T): T => (JSON.stringify(now) === JSON.stringify(next) ? now : next)
+
+/** What is in a binary file, in words: a list of an archive's files, a database's tables. Nothing where no program can tell. */
+async function contentsOf($: EngineInterface, file: string): Promise<string> {
+  try {
+    const { stdout } = await $.process.run(['bash', `${$.plugin.root}/scripts/viewer.sh`, file], { timeoutMs: DETAILS_TIMEOUT_MS })
+    return printable(stdout)
+  } catch {
+    return ''
+  }
+}
 
 export async function readFile($: EngineInterface, root: string, path: string, most: number): Promise<Preview> {
   const file = absolute(root, path)
   try {
     const { size } = await $.fs.stat(file)
     const text = await $.fs.read(file, { length: most })
-    if (text.includes('\0')) return { path, text: '', isDiff: false, note: 'Binary file, no preview.' }
+    if (text.includes('\0')) return { path, text: await contentsOf($, file), isDiff: false, note: 'Binary file.' }
     const note = size === 0 ? 'Empty file.' : size > most ? `Showing the first ${most / 1024} KB.` : ''
     return { path, text: printable(text), isDiff: false, note }
   } catch (error) {
