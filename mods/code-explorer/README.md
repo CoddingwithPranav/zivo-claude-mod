@@ -59,7 +59,7 @@ Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/Ca
 
 Whichever way you pick a file, the explorer opens the folders above it and puts its cursor there.
 
-On an Omarchy desktop, viewing and editing a file from the explorer opens the same floating window: `q` closes the viewer, `e` goes on to edit. A Markdown file shows as it reads, and `m` switches to its source and back; in the window that needs [glow](https://github.com/charmbracelet/glow) (`sudo pacman -S glow`). The editor is `$VISUAL` or `$EDITOR`; where that is one with a window of its own, such as VS Code, it is Neovim, Vim or vi instead. Anywhere else the file shows in the explorer and the editor takes over the terminal.
+On an Omarchy desktop, viewing and editing a file from the explorer opens the same floating window: `q` closes the viewer, `e` goes on to edit. A Markdown file shows as it reads, and `m` switches to its source and back; in the window that needs [glow](https://github.com/charmbracelet/glow) (`sudo pacman -S glow`). The editor is `$VISUAL` or `$EDITOR`; where that is one with a window of its own, such as VS Code, it is Neovim, Vim or vi instead. There is one window at a time: a new one closes the last, unless that has unsaved changes, or an editor other than Neovim; then it comes to the front. Anywhere else the file shows in the explorer and the editor takes over the terminal.
 
 It lists what git does not ignore, with [ripgrep](https://github.com/BurntSushi/ripgrep) where that is installed and with git where it is not. Outside a git repository it needs ripgrep.
 

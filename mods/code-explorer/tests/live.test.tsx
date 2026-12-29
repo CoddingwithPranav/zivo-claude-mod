@@ -25,6 +25,8 @@ type Disk = {
   found: string
   /** What ran in a floating window. */
   windows: string[]
+  /** Whether the last window holds unsaved changes. */
+  isUnsaved: boolean
   /** Whether the explorer is on the screen. */
   isShown: boolean
   prompt: { text: string; cursor: number }
@@ -44,6 +46,7 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
     found: '',
     isShown: true,
     windows: [],
+    isUnsaved: false,
     prompt: { text: '', cursor: 0 },
   }
   mock.store(on, stored)
@@ -77,6 +80,7 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
     if (e.argv.some(arg => arg.includes('TUI.find'))) {
       // systemd rewrites what stands on this line, so only the names of plain files may.
       expect(e.argv[2]).toContain('--title="$1" bash "$dir/run" "$dir" </dev/null')
+      if (disk.isUnsaved) return said('', 4)
       disk.windows.push(e.argv.slice(-3).join(' '))
       return said(disk.found)
     }
@@ -469,5 +473,27 @@ test('a Markdown file shows as it reads, and m switches to its source and back',
   await ui.press({ key: 'open:app.ts' })
   expect(await ui.find({ key: 'markdown' })).toBe(undefined)
   expect(await ui.find({ type: 'Code' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a window with unsaved changes keeps another from opening, and the person is told', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { WAYLAND_DISPLAY: 'wayland-1' })
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined } as never
+  })
+  const disk = project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  disk.isUnsaved = true
+  await ui.press({ key: 'open:app.ts' })
+  await ui.press({ key: 'find' })
+  await clock.advance(100)
+  expect(disk.windows).toEqual([])
+  expect(toasts.length).toBe(2)
+  expect(toasts[0]).toContain('Save it or close it first')
   await ui.unmount()
 })
