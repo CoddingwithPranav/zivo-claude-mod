@@ -1,6 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
+import { holdsImage, joined } from '../hooks/draft'
+
 const pane = (isFocused = false) =>
   ({
     plugin: 'code-explorer',
@@ -14,7 +16,15 @@ const pane = (isFocused = false) =>
   }) as const
 
 type On = Parameters<TestBody>[1]
-type Disk = { files: Record<string, readonly string[]>; status: string; numstat: string; diff: string }
+type Disk = {
+  files: Record<string, readonly string[]>
+  status: string
+  numstat: string
+  diff: string
+  /** What the finder's window answers. */
+  found: string
+  prompt: { text: string; cursor: number }
+}
 
 const said = (stdout: string, exitCode = 0) => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -27,6 +37,8 @@ const project = (on: On, panes: string[] = []): Disk => {
     status: '## main\0',
     numstat: '',
     diff: '',
+    found: '',
+    prompt: { text: '', cursor: 0 },
   }
   mock.store(on)
   on('session.root', () => ({ value: '/work' }))
@@ -49,7 +61,14 @@ const project = (on: On, panes: string[] = []): Disk => {
   }))
   on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: 0, isLink: false, version: 1 } }))
   on('fs.read', () => ({ value: 'const a = 1\n' }))
+  on('ui.log', () => ({ value: undefined }) as never)
+  on('prompt.read', () => ({ value: disk.prompt }))
+  on('prompt.fill', (_, { text, cursor }) => {
+    disk.prompt = { text, cursor: cursor ?? text.length }
+    return { isFilled: true }
+  })
   on('process.run', (_, e) => {
+    if (e.argv.some(arg => arg.includes('TUI.find'))) return said(disk.found)
     if (e.argv[0] === 'rg') return said(['src/deep/cart.ts', 'docs/a.md', 'app.ts'].map(path => `${path}\0`).join(''))
     if (e.argv.includes('check-ignore')) return said('', 1)
     if (e.argv.includes('status')) return said(disk.status)
@@ -281,6 +300,7 @@ test('what changes outside Claude Code shows by itself', async ($, on) => {
 test('/ finds a file in a closed folder, previews it, and opens it in the tree', async ($, on) => {
   const clock = mock.clock(on)
   const panes: string[] = []
+  mock.env(on, {})
   project(on, panes)
   await $.session.start(start)
   await clock.advance(1000)
@@ -305,10 +325,58 @@ test('/ finds a file in a closed folder, previews it, and opens it in the tree',
 
   await ui.key({ key: 'return' })
   await clock.advance(100)
-  expect(panes.slice(-2)).toEqual(['close finder', 'open explorer dock'])
+  expect(panes.filter(one => one !== 'open explorer dock').at(-1)).toBe('close finder')
+  expect(panes.at(-1)).toBe('open explorer dock')
   await ui.unmount()
   expect((await tree.find({ type: 'Code' }))?.text).toContain('const a = 1')
   await tree.press({ key: 'back' })
   expect(await tree.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
   await tree.unmount()
+})
+
+test('on a desktop / opens a window, and the file picked there opens in the explorer', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { WAYLAND_DISPLAY: 'wayland-1', EDITOR: 'nvim' })
+  const panes: string[] = []
+  const disk = project(on, panes)
+  disk.found = '\0src/deep/cart.ts'
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  await ui.press({ key: 'find' })
+  await clock.advance(100)
+  expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
+  // The explorer stays where it is.
+  expect(panes.some(one => one.includes('finder') || one.startsWith('close'))).toBe(false)
+  await ui.press({ key: 'back' })
+  expect(await ui.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
+
+  // Closed with nothing picked.
+  disk.found = ''
+  await ui.press({ key: 'find' })
+  await clock.advance(100)
+  expect(await ui.find({ type: 'Code' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('text at the prompt steps aside for the explorer, and comes back with what was added', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { WAYLAND_DISPLAY: 'wayland-1' })
+  const disk = project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  disk.prompt = { text: 'fix  please', cursor: 4 }
+  // Found from the prompt: the explorer asks for the keys to show the file.
+  disk.found = '\0app.ts'
+  await ui.press({ key: 'find' })
+  await clock.advance(10)
+  expect(disk.prompt.text).toBe('')
+  expect(await ui.find({ type: 'Text', text: /brings your text back/ })).toBeDefined()
+  // Here no pane ever has the keys, so it comes back.
+  await clock.advance(300)
+  expect(disk.prompt).toEqual({ text: 'fix  please', cursor: 4 })
+  expect(['[Image #1] hi', '[Pasted text #2 +39 lines] hi', 'see [1] #2'].map(holdsImage)).toEqual([true, false, false])
+  expect(joined({ text: 'fix  please', cursor: 4 }, '@app.ts')).toEqual({ text: 'fix @app.ts please', cursor: 11 })
+  await ui.unmount()
 })

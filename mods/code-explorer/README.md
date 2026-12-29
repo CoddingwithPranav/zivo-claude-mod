@@ -36,7 +36,15 @@ Nothing moves while the window is in the background or when you asked Claude Cod
 
 ## Finding a file
 
-`/` in the explorer, or `/find` at the prompt, opens a finder over the whole window: the results, the prompt under them, and a preview of the file selected. In a window narrower than 100 columns the preview is left out.
+`/` in the explorer, or `/find` at the prompt, opens a finder: the results, the prompt under them, and a preview of the file selected.
+
+On an [Omarchy](https://omarchy.org) desktop with [fzf](https://github.com/junegunn/fzf) and ripgrep it is a floating window of its own, with the app id `TUI.find`. Hyprland tiles it until you add a rule to `~/.config/hypr/hyprland.lua`:
+
+```lua
+o.window("TUI.find", { float = true, center = true, size = { "(monitor_w*9/10)", "(monitor_h*9/10)" } })
+```
+
+Anywhere else, such as over ssh, it takes the whole of Claude Code's window until you close it.
 
 Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/CartController.php`. Words apart by a space match in any order, and a capital makes case count.
 
@@ -46,7 +54,7 @@ Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/Ca
 | `Enter`, or a second click | Open it in the explorer |
 | `ctrl+e` | Edit in `$VISUAL` or `$EDITOR` |
 | `ctrl+a` | Put `@path` in the prompt |
-| `ctrl+w` `ctrl+u` | Delete a word, or all of it |
+| `ctrl+d` `ctrl+u` | Scroll the preview, in the floating window |
 | `Esc` | Close |
 
 It lists what git does not ignore, with [ripgrep](https://github.com/BurntSushi/ripgrep) where that is installed and with git where it is not. Outside a git repository it needs ripgrep.
@@ -95,7 +103,7 @@ For the colors, run `/theme` and pick **Code Dark**. The font and the window bac
 
 - 300 entries a folder and 1000 rows in all; previews stop at 64 KB.
 - The animations are for the terminal.
-- Claude Code hands the keys to a pane only while the prompt is empty. With text or an image in it, `ctrl+x` `e` opens the tree but you keep typing in the prompt.
+- Claude Code hands the keys to a pane only while the prompt is empty, so `ctrl+x` `e` sets your text aside and brings it back when you leave the explorer. With an image in the prompt it cannot, and you keep typing there.
 - Edit needs macOS or Linux. The rest works on Windows too.
 
 ## Credits

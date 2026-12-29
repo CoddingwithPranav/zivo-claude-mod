@@ -3,6 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Preview, Row, Typed } from '../types'
 import { TONE_COLOR, foldersOf, glowOnRows, newIn, splitDiff } from './activity'
+import { putBack, setAside, watchDraft } from './draft'
 import { MAX_ROWS, changed, keepFresh, readFile, refresh } from './files'
 import { NO_FINDER, openFinder, sift } from './finder'
 import { BORDER, TITLE, around } from './frame'
@@ -10,6 +11,7 @@ import type { GlowProps } from './glow'
 import { cursorAt, scrolledBy, stepFor } from './keys'
 import type { Act } from './keys'
 import { afterCommand, begin, claim, finish, forget, isOpen, lookAtGit } from './live'
+import { canPopUp, pickInPopup } from './popup'
 import type { ResultsProps } from './results'
 import type { SpinnerProps } from './spinner'
 import { FINDER, IDLE, PANE, absolute, reasonOf, seen } from './state'
@@ -22,6 +24,7 @@ const isOn = atom({ plugin: 'code-explorer', key: 'isOn' } as const, false)
 const hasGlyphs = atom({ plugin: 'code-explorer', key: 'hasGlyphs' } as const, false)
 const cursor = atom({ plugin: 'code-explorer', key: 'cursor' } as const, { path: '', top: 0 }, { shape: 'cursor-1' })
 const finder = atom({ plugin: 'code-explorer', key: 'finder' } as const, NO_FINDER, { shape: 'finder-1' })
+const draft = atom({ plugin: 'code-explorer', key: 'draft' } as const, null, { shape: 'draft-1' })
 const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { shape: 'live-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
@@ -35,14 +38,18 @@ const DIFF_LETTERS = 80_000
 const FINDER_PREVIEW_FROM = 100
 const DIFF_TIMEOUT_MS = 8000
 
-const show = ($: EngineInterface, columns: number, hasKeys = false) =>
-  $.ui.open({
+const show = async ($: EngineInterface, columns: number, hasKeys = false) => {
+  if (hasKeys) await setAside($)
+  const opened = await $.ui.open({
     id: PANE,
     title: 'Explorer',
     columns,
     rows: INLINE_ROWS,
     ...(hasKeys ? { focus: true as const } : {}),
   })
+  if (hasKeys) watchDraft($)
+  return opened
+}
 
 /** Puts the cursor on a row and brings the row into view. */
 const moveTo = async ($: EngineInterface, path: string): Promise<void> => {
@@ -69,6 +76,7 @@ const setMode = async ($: EngineInterface, on: boolean): Promise<void> => {
 
 const hide = async ($: EngineInterface): Promise<void> => {
   await $.ui.close({ id: PANE })
+  await putBack($)
   await setMode($, false)
 }
 
@@ -142,8 +150,11 @@ const closePreview = async ($: EngineInterface): Promise<void> => {
   await show($, TREE_COLUMNS)
 }
 
+const editorOf = async ($: EngineInterface): Promise<string> =>
+  (await $.env.get('VISUAL')) || (await $.env.get('EDITOR')) || 'vi'
+
 const edit = async ($: EngineInterface, root: string, path: string): Promise<void> => {
-  const editor = (await $.env.get('VISUAL')) || (await $.env.get('EDITOR')) || 'vi'
+  const editor = await editorOf($)
   try {
     // The way git runs an editor, so one set with arguments works.
     const ran = await $.process.run(['sh', '-c', `${editor} "$1"`, 'sh', absolute(root, path)], {
@@ -184,16 +195,48 @@ const reveal = async ($: EngineInterface, path: string): Promise<void> => {
 // The explorer as the finder found it; a reload forgetting it leaves /explorer to bring it back.
 let behind = { isShown: false, hasKeys: false }
 
-/** Opens the finder. A pane that holds the keys lets no other have them, so the explorer steps aside. */
+/** Shows a file the finder found, in the explorer. */
+const openFound = async ($: EngineInterface, path: string): Promise<void> => {
+  await openPreview($, await $.session.root(), path, false, true)
+  await setMode($, true)
+  await reveal($, path)
+}
+
+const findInPopup = async ($: EngineInterface): Promise<void> => {
+  const found = await pickInPopup($, await $.session.root(), await editorOf($))
+  if (found === undefined) return
+  if (found.act === 'attach') await attach($, found.path)
+  else if (found.act === 'preview') await openFound($, found.path)
+  else if (await isOpen($)) await reveal($, found.path)
+}
+
+/**
+ * Opens the finder: in a window of its own, else in a pane over all of Claude Code. A pane that
+ * holds the keys lets no other have them, so for that one the explorer steps aside.
+ */
 const find = async ($: EngineInterface, hasKeys: boolean): Promise<void> => {
+  if (await canPopUp($)) {
+    // Not waited for: the window stays open for as long as the person likes.
+    void findInPopup($).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
+    return
+  }
   const panes = await $.ui.panes()
   if (!panes.some(pane => pane.id === FINDER)) behind = { isShown: panes.some(pane => pane.id === PANE), hasKeys }
-  if (behind.isShown) await $.ui.close({ id: PANE })
-  await openFinder($)
+  // The draft stays aside, as the finder needs the prompt empty too.
+  seen.isMoving = true
+  try {
+    if (behind.isShown) await $.ui.close({ id: PANE })
+    await setAside($)
+    await openFinder($)
+  } finally {
+    seen.isMoving = false
+  }
+  watchDraft($)
 }
 
 /** The finder has closed: the explorer comes back as it was. */
 const comeBack = async ($: EngineInterface, hasKeys: boolean): Promise<void> => {
+  if (!behind.isShown || !hasKeys) await putBack($)
   if (!behind.isShown) return
   await show($, (await read($, preview)) === null ? TREE_COLUMNS : PREVIEW_COLUMNS, hasKeys)
   await refresh($)
@@ -208,14 +251,9 @@ const follow = async ($: EngineInterface, typed: Typed): Promise<void> => {
     await comeBack($, false)
     return attach($, path)
   }
-  const root = await $.session.root()
-  if (typed.act === 'edit') {
-    await comeBack($, behind.hasKeys)
-    await edit($, root, path)
-  } else {
-    await openPreview($, root, path, false, true)
-    await setMode($, true)
-  }
+  if (typed.act === 'preview') return openFound($, path)
+  await comeBack($, behind.hasKeys)
+  await edit($, await $.session.root(), path)
   await reveal($, path)
 }
 
@@ -254,6 +292,8 @@ export const register: Register = on => {
       const glyphs = await $.store.get('hasGlyphs')
       await update($, hasGlyphs, () => glyphs === true)
       await forget($)
+      // A reload may have left a draft aside.
+      watchDraft($)
       // Start on the tree: a reload may have left a preview up.
       await update($, preview, () => null)
       keepFresh($, async () => {
@@ -334,6 +374,7 @@ export const register: Register = on => {
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
     if (e.id === PANE && e.origin.kind === 'person') {
+      void putBack($).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
       await setMode($, false).catch(() => undefined)
     }
     if (e.id === FINDER && e.origin.kind === 'person') {
@@ -457,6 +498,8 @@ export const register: Register = on => {
     const { root, rows, open, marks, ignored, branch } = await read($, tree)
     const file = await read($, preview)
     const width = Math.max(12, e.props.bodyColumns)
+    const isAside = (await read($, draft)) !== null
+    const aside = isAside && <Text color="#e2c08d" wrap="truncate-end">Esc brings your text back</Text>
 
     if (file !== null) {
       const icon = iconFor(file.path)
@@ -474,6 +517,7 @@ export const register: Register = on => {
               <Button key="find" plain hotkey="/" label="Find" onPress={() => find($, true)} />
             )}
           </Box>
+          {aside}
           {file.note !== '' && <Text dimColor>{file.note}</Text>}
           <Box overflowY="scroll" flexDirection="column" paddingRight={1}>
             {file.isDiff && splitDiff(file.text, DIFF_LETTERS).map(part => (
@@ -500,7 +544,7 @@ export const register: Register = on => {
     const counts = await read($, stats)
     if (isWindowed) {
       seen.isFocused = e.props.isFocused
-      const others = 2 + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
+      const others = 2 + (isAside ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
       seen.height = Math.max(1, e.props.scroll.bodyRows - others)
     }
     const { path: here, top } = isWindowed ? cursorAt(rows, held.path, held.top, seen.height) : held
@@ -593,6 +637,7 @@ export const register: Register = on => {
             {glyphs ? '\ue725' : '⎇'} {branch}
           </Text>
         )}
+        {aside}
         {Client !== undefined && doing !== '' ? (
           <Client
             key="doing"

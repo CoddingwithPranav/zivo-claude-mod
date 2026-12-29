@@ -69,6 +69,12 @@ export type Match = { path: string; at: number[] }
 /** What the person typed in the finder. `at` counts from the best match, 0. */
 export type Typed = { query: string; at: number; act?: 'preview' | 'edit' | 'attach' }
 
+/** What the person typed at the prompt, and where the cursor was in it. */
+export type Draft = { text: string; cursor: number }
+
+/** What came of the finder's own window. `edited`: the window runs the editor. */
+export type Found = { path: string; act: 'preview' | 'attach' | 'edited' }
+
 export type Finder = {
   query: string
   at: number
@@ -96,6 +102,8 @@ declare module 'claude-code' {
       stats: Shaped<Record<string, Counts>>
       cursor: Shaped<Cursor>
       finder: Shaped<Finder>
+      /** The prompt's text while the keys are in a pane. */
+      draft: Shaped<Draft | null>
     }
   }
 }
