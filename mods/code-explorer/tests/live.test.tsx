@@ -75,6 +75,8 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
   })
   on('process.run', (_, e) => {
     if (e.argv.some(arg => arg.includes('TUI.find'))) {
+      // systemd rewrites what stands on this line, so only the names of plain files may.
+      expect(e.argv[2]).toContain('--title="$1" bash "$dir/run" "$dir" </dev/null')
       disk.windows.push(e.argv.slice(-3).join(' '))
       return said(disk.found)
     }

@@ -32,11 +32,17 @@ view() {
 }
 `
 
-// Runs in the window. $1 is the pipe to answer on, $2 the project, $3 the editor.
+// Reads the arguments the window was started with.
+const ARGS = `dir=$1
+mapfile -d '' -t args <"$dir/args"
+set -- "\${args[@]}"
+`
+
+// Runs in the window. $1 is the project, $2 the editor, $dir/answer the pipe to answer on.
 // The pipe is held open from the start, so however the window closes, its reader hears the end.
-const PICK = `${SHOW}
-exec 3>"$1"
-cd "$2" || exit
+const PICK = `${ARGS}${SHOW}
+exec 3>"$dir/answer"
+cd "$1" || exit
 if command -v bat >/dev/null; then show='bat --color=always --decorations=always --style=numbers --line-range=:500 -- {}'; else show='head -n 500 -- {}'; fi
 mapfile -d '' -t picked < <(
   rg --files --hidden --no-messages --null -g '!.git' | sort -z | fzf --read0 --print0 --expect=ctrl-a,ctrl-e \\
@@ -46,29 +52,42 @@ mapfile -d '' -t picked < <(
     --bind='ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up' \\
     --footer='enter view  ^e edit  ^a add to prompt  ^d ^u scroll'
 )
-[ -n "\${picked[1]}" ] || exit
+[ -n "\${picked[1]}" ] || exit 0
 printf '%s\\0%s' "\${picked[0]}" "\${picked[1]}" >&3
 exec 3>&-
 case "\${picked[0]}" in
-  ctrl-e) edit "$3" "\${picked[1]}" ;;
-  '') view "$3" "\${picked[1]}" ;;
+  ctrl-e) edit "$2" "\${picked[1]}" ;;
+  '') view "$2" "\${picked[1]}" ;;
 esac
 `
 
-// Opens the window and waits for its answer. It is let go of, so that closing Claude leaves it be.
-const OPEN = `
+// Starts the script $1 in a window titled $2, with the arguments after those. They go in a file: Omarchy
+// starts windows through systemd, which takes every \${...} out of a command and makes one $ of two.
+// The window is let go of, so that closing Claude leaves it be.
+const LAUNCH = `
 dir=$(mktemp -d) || exit 1
+printf '%s' "$1" >"$dir/run"
+printf '%s\\0' "\${@:3}" >"$dir/args"
+launch() { setsid -f omarchy-launch-tui --app-id=TUI.find --title="$1" bash "$dir/run" "$dir" </dev/null >/dev/null 2>&1; }
+`
+
+// Waits for the window's answer.
+const OPEN = `${LAUNCH}
 trap 'rm -rf "$dir"' EXIT
 mkfifo "$dir/answer" || exit 1
-setsid -f omarchy-launch-tui --app-id=TUI.find --title='Find Files' bash -c "$1" find "$dir/answer" "$2" "$3" </dev/null >/dev/null 2>&1
+launch "$2"
 cat "$dir/answer"
 `
 
-// $1 is `view` or `edit`, $2 the editor, $3 the file.
-const FILE = `${SHOW}
+// $1 is `view` or `edit`, $2 the editor, $3 the file. Nobody waits for this window: it clears up itself.
+const FILE = `${ARGS}
+rm -rf "$dir"
+${SHOW}
 "$1" "$2" "$3"
 `
-const OPEN_FILE = `setsid -f omarchy-launch-tui --app-id=TUI.find --title="\${4##*/}" bash -c "$1" file "$2" "$3" "$4" </dev/null >/dev/null 2>&1`
+const OPEN_FILE = `${LAUNCH}
+launch "$2"
+`
 
 /** Whether a window can open here: on an Omarchy desktop, with the programs it runs. Not over ssh, say. */
 export async function canPopUp($: EngineInterface, programs: readonly string[]): Promise<boolean> {
@@ -79,7 +98,7 @@ export async function canPopUp($: EngineInterface, programs: readonly string[]):
 
 /** Resolves once the person has picked a file, or `undefined` where they closed the window. */
 export async function pickInPopup($: EngineInterface, root: string, editor: string): Promise<Found | undefined> {
-  const { stdout } = await $.process.run(['bash', '-c', OPEN, 'bash', PICK, root, editor], { cwd: root, timeoutMs: WAIT_MS })
+  const { stdout } = await $.process.run(['bash', '-c', OPEN, 'bash', PICK, 'Find Files', root, editor], { cwd: root, timeoutMs: WAIT_MS })
   const [key = '', path = ''] = stdout.split('\0')
   if (path === '') return undefined
   // The window goes on to show the file, or to run the editor, itself.
@@ -88,5 +107,5 @@ export async function pickInPopup($: EngineInterface, root: string, editor: stri
 
 /** Opens a file in a window and lets go of it: what is changed there shows in the tree by itself. */
 export async function fileInPopup($: EngineInterface, root: string, how: 'view' | 'edit', editor: string, file: string): Promise<void> {
-  await $.process.run(['bash', '-c', OPEN_FILE, 'bash', FILE, how, editor, file], { cwd: root })
+  await $.process.run(['bash', '-c', OPEN_FILE, 'bash', FILE, how === 'view' ? 'View File' : 'Edit File', how, editor, file], { cwd: root })
 }
