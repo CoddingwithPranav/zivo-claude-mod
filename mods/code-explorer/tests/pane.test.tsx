@@ -44,7 +44,7 @@ const project = (on: On, filled: string[] = []): void => {
 }
 
 test('lists files, opens a folder, previews a file and adds it to the prompt', async ($, on) => {
-  const clock = mock.clock(on)
+  mock.clock(on)
   const filled: string[] = []
   project(on, filled)
 
@@ -52,15 +52,12 @@ test('lists files, opens a folder, previews a file and adds it to the prompt', a
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.press({ key: 'refresh' })
     await ui.press({ key: 'collapse' })
-    // New rows fade in first, in the terminal.
-    await clock.advance(700)
 
     expect((await ui.find({ key: 'open:app.ts' }))?.text).toContain('app.ts')
     expect(await ui.find({ key: 'open:.git' })).toBe(undefined)
     expect(await ui.find({ type: 'Text', text: /^M$/ })).toBeDefined()
 
     await ui.press({ key: 'open:src' })
-    await clock.advance(700)
     expect(await ui.find({ key: 'open:src/deep.py' })).toBeDefined()
 
     await ui.press({ key: 'open:app.ts' })

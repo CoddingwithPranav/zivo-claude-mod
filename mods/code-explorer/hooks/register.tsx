@@ -20,7 +20,6 @@ const cursor = atom({ plugin: 'code-explorer', key: 'cursor' } as const, { path:
 const search = atom({ plugin: 'code-explorer', key: 'search' } as const, NO_SEARCH, { shape: 'search-1' })
 const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { shape: 'live-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
-const entering = atom({ plugin: 'code-explorer', key: 'entering' } as const, [] as string[])
 
 const TREE_COLUMNS = 36
 const PREVIEW_COLUMNS = 90
@@ -29,8 +28,6 @@ const INLINE_ROWS = 16
 const PREVIEW_BYTES = 64 * 1024
 const DIFF_LETTERS = 80_000
 const DIFF_TIMEOUT_MS = 8000
-// Each animated row is a drawing of its own; the rest of a long list just appears.
-const MOST_ANIMATED = 40
 
 const show = ($: EngineInterface, columns: number, hasKeys = false) =>
   $.ui.open({
@@ -202,7 +199,6 @@ export const register: Register = on => {
       const glyphs = await $.store.get('hasGlyphs')
       await update($, hasGlyphs, () => glyphs === true)
       await forget($)
-      await update($, entering, () => [])
       // Start on the tree: a reload may have left a preview up.
       await update($, preview, () => null)
       // The desktop app and VS Code have a file tree of their own.
@@ -384,10 +380,9 @@ export const register: Register = on => {
     const isWindowed = e.surface === 'terminal'
     const { glow, doing, isBusy } = await read($, live)
     const counts = await read($, stats)
-    const fresh = await read($, entering)
     if (isWindowed) {
       seen.isFocused = e.props.isFocused
-      const others = 3 +(isSought ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
+      const others = 3 + (isSought ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
       seen.height = Math.max(1, e.props.scroll.bodyRows - others)
     }
     const { path: here, top } = isWindowed ? cursorAt(rows, held.path, held.top, seen.height) : held
@@ -397,9 +392,6 @@ export const register: Register = on => {
     const isIgnored = new Set(ignored)
     const spread = spreadMarks(marks)
     const lit = glowOnRows(glow, new Set(rows.map(row => row.path)))
-    const isFresh = new Set(fresh)
-    // Rows fade in from the top one down, whichever are on show.
-    const order = new Map(shown.filter(row => isFresh.has(row.path)).slice(0, MOST_ANIMATED).map((row, i) => [row.path, i]))
     const rootName = root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
 
     const draw = (row: Row) => {
@@ -437,19 +429,17 @@ export const register: Register = on => {
       ]
       const light = lit.get(row.path)
       const tone = light === undefined ? undefined : TONE_COLOR[light.tone]
-      const place = order.get(row.path)
 
       return (
         <Box key={`row:${row.path}`} justifyContent="space-between" paddingRight={1}>
-          {Client !== undefined && (tone !== undefined || place !== undefined) ? (
+          {Client !== undefined && light !== undefined ? (
             <Client
               key={`glow:${row.path}`}
               module="./glow.tsx"
               props={{
                 lead, name, color, pad, isHere,
-                mode: light === undefined ? 'enter' : light.isLeaving ? 'leaving' : 'live',
-                tone: tone ?? color,
-                order: place ?? 0,
+                mode: light.isLeaving ? 'leaving' : 'live',
+                tone: TONE_COLOR[light.tone],
               } satisfies GlowProps}
             />
           ) : (

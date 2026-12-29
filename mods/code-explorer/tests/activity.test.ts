@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { changedSince, fadeAt, glowOnRows, mix, newIn, parseNumstat, relativeTo, shimmerAt, splitDiff } from '../hooks/activity'
+import { changedSince, glowOnRows, mix, newIn, parseNumstat, relativeTo, shimmerAt, splitDiff } from '../hooks/activity'
 
 describe('paths', () => {
   test('a file inside the root is named from it; one outside is not followed', () => {
@@ -103,11 +103,5 @@ describe('motion', () => {
     const bright = (tick: number) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => shimmerAt(i, tick, 8)).indexOf(1)
     expect(bright(4)).toBeGreaterThan(-1)
     expect(bright(8)).toBeGreaterThan(bright(4))
-  })
-
-  test('a row fades in after the rows above it, and arrives', () => {
-    expect(fadeAt(0, 0)).toBe(0)
-    expect(fadeAt(3, 0)).toBeGreaterThan(fadeAt(3, 4))
-    expect(fadeAt(12, 30)).toBe(1)
   })
 })

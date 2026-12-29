@@ -1,7 +1,7 @@
 // One animated row of the tree. It keeps its own time, so a frame redraws this row alone.
 import type { ClientModule, RenderElement } from 'claude-code'
 
-import { LEAVE_MS, TICK_MS, fadeAt, mix, shimmerAt } from './activity'
+import { LEAVE_MS, TICK_MS, mix, shimmerAt } from './activity'
 
 export type GlowProps = {
   /** Before the name: the indent, the chevron and the icon. */
@@ -10,17 +10,13 @@ export type GlowProps = {
   color: string
   /** Blank cells after the name, so the whole row takes a click. */
   pad: number
-  /** `live` while Claude works on the file, `leaving` after, `enter` for a new row. */
-  mode: 'live' | 'leaving' | 'enter'
+  /** `live` while Claude works on the file, `leaving` after. */
+  mode: 'live' | 'leaving'
   tone: string
-  /** Which of the new rows this is, counted from the top. */
-  order: number
   isHere: boolean
 }
 
-const FADED = '#3c3c3c'
 const LEAVE_TICKS = LEAVE_MS / TICK_MS
-const ENTER_TICKS = 12
 
 type Run = { mode: string; tick: number; stop?: () => void }
 const runs = new WeakMap<object, Run>()
@@ -35,7 +31,7 @@ const Glow: ClientModule<GlowProps, number> = (props, surface) => {
   }
 
   const isStill = surface.isMotionReduced || !surface.isWindowFocused
-  const last = props.mode === 'live' ? Infinity : props.mode === 'leaving' ? LEAVE_TICKS : ENTER_TICKS
+  const last = props.mode === 'live' ? Infinity : LEAVE_TICKS
   if (!isStill && run.tick < last && run.stop === undefined) {
     let frame = 0
     run.stop = surface.every(TICK_MS, () => {
@@ -51,11 +47,7 @@ const Glow: ClientModule<GlowProps, number> = (props, surface) => {
     if (event.type === 'down' && (event.button ?? 'left') === 'left') surface.post({ press: true })
   })
 
-  const fade = props.mode === 'enter' && !isStill ? fadeAt(run.tick, props.order) : 1
-  const tinted = (color: string) => (fade === 1 ? color : mix(FADED, color, fade))
-
   const name = (): RenderElement[] => {
-    if (props.mode === 'enter') return [<Text inverse={props.isHere} color={tinted(props.color)}>{props.name}</Text>]
     // The light goes out over the second half of the time it has left.
     const base = props.mode === 'leaving' && !isStill
       ? mix(props.tone, props.color, (run.tick / LEAVE_TICKS) * 2 - 1)
@@ -72,7 +64,7 @@ const Glow: ClientModule<GlowProps, number> = (props, surface) => {
 
   return (
     <Box flexDirection="row" height={1} overflow="hidden">
-      {props.lead.map(part => <Text inverse={props.isHere} color={tinted(part.color)}>{part.text}</Text>)}
+      {props.lead.map(part => <Text inverse={props.isHere} color={part.color}>{part.text}</Text>)}
       {name()}
       <Text inverse={props.isHere}>{' '.repeat(props.pad)}</Text>
     </Box>

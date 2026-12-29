@@ -31,7 +31,6 @@ It is a plugin that uses Claude Code's public plugin API. It changes no file of 
 - Closed folders open to show the file, and close again 10 seconds after Claude's last touch. A folder you open yourself stays open.
 - The tree scrolls to the file, unless the keyboard is in the tree.
 - The line at the foot says what Claude is doing.
-- New rows fade in when a folder opens.
 
 Nothing moves while the window is in the background or when you asked Claude Code for less motion; the colors stay.
 

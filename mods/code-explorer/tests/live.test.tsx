@@ -253,3 +253,15 @@ test('the tree opens with the project name, and the files take every row left', 
   expect(await ui.findAll({ type: 'Button', text: '.ts' })).toHaveLength(16)
   await ui.unmount()
 })
+
+test('the rows of an opened folder stand there at once, with nothing moving', async ($, on) => {
+  const clock = mock.clock(on)
+  project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane())
+  await ui.press({ key: 'open:docs' })
+  expect(await ui.find({ key: 'open:docs/a.md' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
+  await ui.unmount()
+})

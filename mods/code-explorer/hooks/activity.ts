@@ -5,8 +5,6 @@ export const TONE_COLOR: Record<Tone, string> = { read: '#4daafc', write: '#ffb4
 
 /** How long a file stays lit once Claude is done with it. */
 export const LEAVE_MS = 2400
-/** How long rows take to fade in, the last of them included. */
-export const ENTER_MS = 600
 /** One frame of every animation. */
 export const TICK_MS = 50
 
@@ -102,7 +100,3 @@ export const shimmerAt = (i: number, tick: number, length: number): number => {
   const band = (Math.round(tick * 0.75) % (length + 8)) - 3
   return Math.max(0, 1 - Math.abs(i - band) / 3)
 }
-
-/** How far a new row has faded in, 0 to 1; each starts a little after the one above. */
-export const fadeAt = (tick: number, order: number): number =>
-  Math.min(1, Math.max(0, (tick - Math.min(order, 16) * 0.4) / 5))

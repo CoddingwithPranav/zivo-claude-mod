@@ -83,8 +83,6 @@ declare module 'claude-code' {
       live: Shaped<Live>
       /** Changed lines by relative path. */
       stats: Shaped<Record<string, Counts>>
-      /** The rows fading in. */
-      entering: string[]
       cursor: Shaped<Cursor>
       search: Shaped<Search>
     }

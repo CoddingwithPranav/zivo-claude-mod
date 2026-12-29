@@ -3,13 +3,12 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Counts, Row, Tree } from '../types'
-import { ENTER_MS, parseNumstat } from './activity'
+import { parseNumstat } from './activity'
 import { absolute, reasonOf } from './state'
 import { EMPTY, byKindThenName, isHidden, parseStatus } from './tree'
 
 const tree = atom({ plugin: 'code-explorer', key: 'tree' } as const, EMPTY, { shape: 'tree-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
-const entering = atom({ plugin: 'code-explorer', key: 'entering' } as const, [] as string[])
 
 export const MAX_ROWS = 1000
 const MAX_PER_FOLDER = 300
@@ -99,17 +98,6 @@ async function readGit(
 
 let loading: Promise<void> | undefined
 let isStale = false
-let settled: { cancel: () => void } | undefined
-
-/** Marks the rows that were not there before, for as long as they fade in. */
-async function fadeIn($: EngineInterface, before: readonly Row[], rows: readonly Row[]): Promise<void> {
-  const had = new Set(before.map(row => row.path))
-  const fresh = rows.filter(row => row.kind !== 'note' && !had.has(row.path)).map(row => row.path)
-  if (fresh.length === 0) return
-  await update($, entering, () => fresh)
-  settled?.cancel()
-  settled = $.clock.after(ENTER_MS, () => void update($, entering, () => []))
-}
 
 async function load($: EngineInterface): Promise<void> {
   try {
@@ -119,7 +107,6 @@ async function load($: EngineInterface): Promise<void> {
       const held = await read($, tree)
       const base = held.root === root ? held : { ...EMPTY, root }
       const rows = await listRows($, root, new Set(base.open))
-      await fadeIn($, base.rows, rows)
       // The files first; git's colors when git has answered.
       await update($, tree, now => ({ ...(now.root === root ? now : base), rows }))
       const { counts, ...git } = await readGit($, root, rows)
