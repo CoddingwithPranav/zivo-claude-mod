@@ -57,6 +57,8 @@ Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/Ca
 | `ctrl+d` `ctrl+u` | Scroll the preview, in the floating window |
 | `Esc` | Close |
 
+Whichever way you pick a file, the explorer opens the folders above it and puts its cursor there.
+
 It lists what git does not ignore, with [ripgrep](https://github.com/BurntSushi/ripgrep) where that is installed and with git where it is not. Outside a git repository it needs ripgrep.
 
 For a key at the prompt too, add this to `~/.claude/keybindings.json`:

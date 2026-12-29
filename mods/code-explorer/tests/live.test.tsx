@@ -351,6 +351,15 @@ test('on a desktop / opens a window, and the file picked there opens in the expl
   await ui.press({ key: 'back' })
   expect(await ui.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
 
+  // Put in the prompt: the cursor goes to the file all the same, and shows with the keys elsewhere.
+  disk.found = 'ctrl-a\0docs/a.md'
+  await ui.press({ key: 'find' })
+  await clock.advance(100)
+  expect(disk.prompt.text).toBe('@docs/a.md ')
+  await ui.redraw(pane(false).props)
+  const marked = (await ui.findAll({ type: 'Text' })).filter(one => one.props.backgroundColor !== undefined)
+  expect(marked.map(one => one.text).join('')).toContain('a.md')
+
   // Closed with nothing picked.
   disk.found = ''
   await ui.press({ key: 'find' })

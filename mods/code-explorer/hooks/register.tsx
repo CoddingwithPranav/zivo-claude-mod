@@ -29,6 +29,7 @@ const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { sha
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
 const TREE_COLUMNS = 36
+const RESTING = '#37373d'
 const PREVIEW_COLUMNS = 90
 // Asked for where the window is too narrow to dock and the pane sits above the prompt.
 const INLINE_ROWS = 16
@@ -205,9 +206,9 @@ const openFound = async ($: EngineInterface, path: string): Promise<void> => {
 const findInPopup = async ($: EngineInterface): Promise<void> => {
   const found = await pickInPopup($, await $.session.root(), await editorOf($))
   if (found === undefined) return
+  if (found.act === 'preview') return openFound($, found.path)
   if (found.act === 'attach') await attach($, found.path)
-  else if (found.act === 'preview') await openFound($, found.path)
-  else if (await isOpen($)) await reveal($, found.path)
+  if (await isOpen($)) await reveal($, found.path)
 }
 
 /**
@@ -249,7 +250,9 @@ const follow = async ($: EngineInterface, typed: Typed): Promise<void> => {
   await $.ui.close({ id: FINDER })
   if (typed.act === 'attach') {
     await comeBack($, false)
-    return attach($, path)
+    await attach($, path)
+    if (behind.isShown) await reveal($, path)
+    return
   }
   if (typed.act === 'preview') return openFound($, path)
   await comeBack($, behind.hasKeys)
@@ -567,7 +570,10 @@ export const register: Register = on => {
       }
 
       const isDir = row.kind === 'dir'
+      const isAt = isWindowed && held.path !== '' && row.path === here
       const isHere = isWindowed && e.props.isFocused && row.path === here
+      // With the keys elsewhere the cursor still shows where it is, only softer.
+      const rest = isAt && !isHere ? { backgroundColor: RESTING } : {}
       const isDim = isIgnored.has(row.path) || foldersOf(row.path).some(path => isIgnored.has(path))
       const mark = isDim ? undefined : markFor(row.path, marks, spread)
       const color = isDim ? '#6e7681' : mark === undefined ? '#cccccc' : MARK_COLOR[mark]
@@ -606,8 +612,8 @@ export const register: Register = on => {
             />
           ) : (
             <Button key={`open:${row.path}`} plain onPress={() => openRow($, row.path)}>
-              {lead.map(part => <Text inverse={isHere} color={part.color}>{part.text}</Text>)}
-              <Text inverse={isHere} color={tone ?? color}>{name + ' '.repeat(pad)}</Text>
+              {lead.map(part => <Text inverse={isHere} color={part.color} {...rest}>{part.text}</Text>)}
+              <Text inverse={isHere} color={tone ?? color} {...rest}>{name + ' '.repeat(pad)}</Text>
             </Button>
           )}
           <Box>
