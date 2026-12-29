@@ -23,6 +23,8 @@ type Disk = {
   diff: string
   /** What the finder's window answers. */
   found: string
+  /** Whether the explorer is on the screen. */
+  isShown: boolean
   prompt: { text: string; cursor: number }
 }
 
@@ -31,20 +33,21 @@ const said = (stdout: string, exitCode = 0) => ({
 })
 
 /** A repository on a disk the test can change: names ending in `/` are folders. `panes` hears what opens and closes. */
-const project = (on: On, panes: string[] = []): Disk => {
+const project = (on: On, panes: string[] = [], stored: Record<string, boolean> = {}): Disk => {
   const disk: Disk = {
     files: { '': ['app.ts', 'docs/', 'src/'], docs: ['a.md'], src: ['deep/'], 'src/deep': ['cart.ts'] },
     status: '## main\0',
     numstat: '',
     diff: '',
     found: '',
+    isShown: true,
     prompt: { text: '', cursor: 0 },
   }
-  mock.store(on)
+  mock.store(on, stored)
   on('session.root', () => ({ value: '/work' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'explorer' } }))
-  on('ui.panes', () => ({ value: [{ id: 'explorer', isPlaced: true, isShown: true }] }) as never)
+  on('ui.panes', () => ({ value: disk.isShown ? [{ id: 'explorer', isPlaced: true, isShown: true }] : [] }) as never)
   on('ui.open', (_, e) => {
     panes.push(`open ${e.id} ${e.placement ?? 'dock'}`)
     return { value: { isPlaced: true } }
@@ -297,7 +300,7 @@ test('what changes outside Claude Code shows by itself', async ($, on) => {
   await ui.unmount()
 })
 
-test('/ finds a file in a closed folder, previews it, and opens it in the tree', async ($, on) => {
+test('/ finds a file in a closed folder, and goes to it in the tree', async ($, on) => {
   const clock = mock.clock(on)
   const panes: string[] = []
   mock.env(on, {})
@@ -328,13 +331,12 @@ test('/ finds a file in a closed folder, previews it, and opens it in the tree',
   expect(panes.filter(one => one !== 'open explorer dock').at(-1)).toBe('close finder')
   expect(panes.at(-1)).toBe('open explorer dock')
   await ui.unmount()
-  expect((await tree.find({ type: 'Code' }))?.text).toContain('const a = 1')
-  await tree.press({ key: 'back' })
   expect(await tree.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
+  expect(await tree.find({ type: 'Code' })).toBe(undefined)
   await tree.unmount()
 })
 
-test('on a desktop / opens a window, and the file picked there opens in the explorer', async ($, on) => {
+test('on a desktop / opens a window, and the explorer goes to the file picked there', async ($, on) => {
   const clock = mock.clock(on)
   mock.env(on, { WAYLAND_DISPLAY: 'wayland-1', EDITOR: 'nvim' })
   const panes: string[] = []
@@ -345,11 +347,12 @@ test('on a desktop / opens a window, and the file picked there opens in the expl
   const ui = await $.ui.mount(pane(true))
   await ui.press({ key: 'find' })
   await clock.advance(100)
-  expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
+  expect(await ui.find({ type: 'Code' })).toBe(undefined)
   // The explorer stays where it is.
   expect(panes.some(one => one.includes('finder') || one.startsWith('close'))).toBe(false)
-  await ui.press({ key: 'back' })
   expect(await ui.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
+  const under = (await ui.findAll({ type: 'Text' })).filter(one => one.props.inverse === true)
+  expect(under.map(one => one.text).join('')).toContain('cart.ts')
 
   // Put in the prompt: the cursor goes to the file all the same, and shows with the keys elsewhere.
   disk.found = 'ctrl-a\0docs/a.md'
@@ -389,3 +392,20 @@ test('text at the prompt steps aside for the explorer, and comes back with what 
   expect(joined({ text: 'fix  please', cursor: 4 }, '@app.ts')).toEqual({ text: 'fix @app.ts please', cursor: 11 })
   await ui.unmount()
 })
+
+for (const key of ['', 'ctrl-a', 'ctrl-e']) {
+  test(`a file found before the explorer was ever open is there when it opens (${key || 'enter'})`, async ($, on) => {
+    const clock = mock.clock(on)
+    mock.env(on, { WAYLAND_DISPLAY: 'wayland-1' })
+    const disk = project(on, [], { isClosed: true })
+    disk.isShown = false
+    disk.found = `${key}\0src/deep/cart.ts`
+    await $.session.start(start)
+    const ui = await $.ui.mount(pane(true))
+    expect(await ui.find({ key: 'open:app.ts' })).toBe(undefined)
+    await ui.press({ key: 'find' })
+    await clock.advance(100)
+    expect(await ui.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
+    await ui.unmount()
+  })
+}

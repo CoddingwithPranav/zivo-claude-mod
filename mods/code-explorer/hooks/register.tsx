@@ -185,10 +185,15 @@ const switchIcons = async ($: EngineInterface): Promise<void> => {
   await $.store.set('hasGlyphs', await update($, hasGlyphs, is => !is))
 }
 
-/** Opens the folders above a file and puts the cursor on it. */
+/** Opens the folders above a file and puts the cursor on it, also in a tree that was never shown yet. */
 const reveal = async ($: EngineInterface, path: string): Promise<void> => {
   claim(path)
-  await update($, tree, now => ({ ...now, open: [...new Set([...now.open, ...foldersOf(path)])] }))
+  const root = await $.session.root()
+  await update($, tree, now => {
+    // Under another root, reading the folder would start over and shut them again.
+    const base = now.root === root ? now : { ...EMPTY, root }
+    return { ...base, open: [...new Set([...base.open, ...foldersOf(path)])] }
+  })
   await refresh($)
   await moveTo($, path)
 }
@@ -196,11 +201,12 @@ const reveal = async ($: EngineInterface, path: string): Promise<void> => {
 // The explorer as the finder found it; a reload forgetting it leaves /explorer to bring it back.
 let behind = { isShown: false, hasKeys: false }
 
-/** Shows a file the finder found, in the explorer. */
+/** Goes to a file the finder found, in the tree. */
 const openFound = async ($: EngineInterface, path: string): Promise<void> => {
-  await openPreview($, await $.session.root(), path, false, true)
-  await setMode($, true)
+  await update($, preview, () => null)
   await reveal($, path)
+  await show($, TREE_COLUMNS, true)
+  await setMode($, true)
 }
 
 const findInPopup = async ($: EngineInterface): Promise<void> => {
@@ -208,7 +214,7 @@ const findInPopup = async ($: EngineInterface): Promise<void> => {
   if (found === undefined) return
   if (found.act === 'preview') return openFound($, found.path)
   if (found.act === 'attach') await attach($, found.path)
-  if (await isOpen($)) await reveal($, found.path)
+  await reveal($, found.path)
 }
 
 /**
@@ -251,8 +257,7 @@ const follow = async ($: EngineInterface, typed: Typed): Promise<void> => {
   if (typed.act === 'attach') {
     await comeBack($, false)
     await attach($, path)
-    if (behind.isShown) await reveal($, path)
-    return
+    return reveal($, path)
   }
   if (typed.act === 'preview') return openFound($, path)
   await comeBack($, behind.hasKeys)

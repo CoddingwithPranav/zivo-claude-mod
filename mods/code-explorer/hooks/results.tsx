@@ -22,7 +22,7 @@ export type ResultsProps = {
 }
 
 const SELECTED = '#37373d'
-const HINTS = ' ⏎ open  ^e edit  ^a add to prompt '
+const HINTS = ' ⏎ go to file  ^e edit  ^a add to prompt '
 
 type Held = Typed & { hasActed?: boolean }
 const held = new WeakMap<object, Held>()

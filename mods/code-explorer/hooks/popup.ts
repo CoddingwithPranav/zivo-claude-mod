@@ -19,7 +19,7 @@ mapfile -d '' -t picked < <(
     --list-label=' Results ' --input-label=' Find Files ' --preview-label=' File Preview ' \\
     --preview="$show" --preview-window='right,55%,<50(hidden)' \\
     --bind='ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up' \\
-    --footer='enter open  ^e edit  ^a add to prompt  ^d ^u scroll'
+    --footer='enter go to file  ^e edit  ^a add to prompt  ^d ^u scroll'
 )
 [ -n "\${picked[1]}" ] || exit
 printf '%s\\0%s' "\${picked[0]}" "\${picked[1]}" >&3

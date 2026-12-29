@@ -51,7 +51,7 @@ Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/Ca
 | Key | In the finder |
 | --- | --- |
 | `Up` `Down`, or `ctrl+p` `ctrl+n` | Select |
-| `Enter`, or a second click | Open it in the explorer |
+| `Enter`, or a second click | Go to it in the explorer; `Enter` again shows the file |
 | `ctrl+e` | Edit in `$VISUAL` or `$EDITOR` |
 | `ctrl+a` | Put `@path` in the prompt |
 | `ctrl+d` `ctrl+u` | Scroll the preview, in the floating window |
