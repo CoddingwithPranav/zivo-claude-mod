@@ -8,7 +8,8 @@ const NO_POPUP = 3
 const WAIT_MS = 600_000
 
 // Shows a file, or edits it in the terminal. The editor runs the way git runs it, so that one set with arguments works.
-// `e` leaves less with that letter's code, 101; an older less has no such key. LESS could hold -F, which closes at once.
+// Markdown shows as it reads, where glow is installed. `e` and `m` leave less with the letter's code, 101 and 109;
+// an older less has no such keys. LESS could hold -F, which closes at once.
 const SHOW = `
 edit() {
   local editor=$1 name=$1 one
@@ -21,14 +22,34 @@ edit() {
   esac
   exec sh -c "$editor \\"\\$1\\"" sh "$2"
 }
-view() {
-  export LESS= LESSKEY_CONTENT='#command;e quit e'
+source() {
   if command -v bat >/dev/null; then
-    bat --color=always --decorations=always --style=header-filename,numbers --paging=never --wrap=never --file-name="\${2#"$PWD/"}" -- "$2" | less -R '-Ps q close   e edit   / search '
+    bat --color=always --decorations=always --style=header-filename,numbers --paging=never --wrap=never --file-name="\${2#"$PWD/"}" -- "$2" | less -R "-Ps $3"
   else
-    less -N '-Ps q close   e edit   / search ' -- "$2"
+    less -N "-Ps $3" -- "$2"
   fi
-  [ $? != 101 ] || edit "$1" "$2"
+}
+# Piped, glow would leave the colors out and not know the width; lines longer than 100 are hard to read.
+rendered() {
+  local width=$(tput cols)
+  CLICOLOR_FORCE=1 glow --style dark --width $((width > 100 ? 100 : width)) -- "$2" | less -R "-Ps $3"
+}
+view() {
+  local as=source keys='q close   e edit   / search ' code
+  export LESS= LESSKEY_CONTENT='#command;e quit e'
+  case \${2,,} in
+    *.md | *.markdown | *.mdx) if command -v glow >/dev/null; then
+      as=rendered keys='q close   e edit   m source or preview   / search '
+      LESSKEY_CONTENT+=';m quit m'
+    fi ;;
+  esac
+  while :; do
+    $as "$1" "$2" "$keys"
+    code=$?
+    [ $code != 101 ] || edit "$1" "$2"
+    [ $code = 109 ] || return 0
+    if [ $as = source ]; then as=rendered; else as=source; fi
+  done
 }
 `
 

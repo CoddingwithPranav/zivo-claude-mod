@@ -25,10 +25,14 @@ const hasGlyphs = atom({ plugin: 'code-explorer', key: 'hasGlyphs' } as const, f
 const cursor = atom({ plugin: 'code-explorer', key: 'cursor' } as const, { path: '', top: 0 }, { shape: 'cursor-1' })
 const finder = atom({ plugin: 'code-explorer', key: 'finder' } as const, NO_FINDER, { shape: 'finder-1' })
 const draft = atom({ plugin: 'code-explorer', key: 'draft' } as const, null, { shape: 'draft-1' })
+const isSource = atom({ plugin: 'code-explorer', key: 'isSource' } as const, false)
 const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { shape: 'live-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
 const TREE_COLUMNS = 36
+const MARKDOWN = /\.(md|markdown|mdx)$/i
+// What one drawing may hold of Markdown, less some for the rest of the pane.
+const MOST_MARKDOWN = 90_000
 const RESTING = '#264f78'
 const PREVIEW_COLUMNS = 90
 // Asked for where the window is too narrow to dock and the pane sits above the prompt.
@@ -507,7 +511,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Button, Code, Text } = $.ui.resolve(e)
+    const { Box, Button, Code, Markdown, Text } = $.ui.resolve(e)
     // Only the terminal animates: elsewhere the lit rows change color alone.
     const Client = e.surface === 'terminal' ? $.ui.resolve(e).Client : undefined
     const { root, rows, open, marks, ignored, branch } = await read($, tree)
@@ -518,6 +522,8 @@ export const register: Register = on => {
 
     if (file !== null) {
       const icon = iconFor(file.path)
+      const isMarkdown = !file.isDiff && MARKDOWN.test(file.path) && file.text !== '' && file.text.length <= MOST_MARKDOWN
+      const isRendered = isMarkdown && !(await read($, isSource))
       return (
         <Box flexDirection="column">
           <Text color="#ffffff" weight="bold" wrap="truncate-start">
@@ -528,6 +534,9 @@ export const register: Register = on => {
             <Button key="back" plain hotkey="b" label="Back" onPress={() => closePreview($)} />
             <Button key="edit" plain hotkey="e" label="Edit" onPress={() => edit($, root, file.path)} />
             <Button key="attach" plain hotkey="a" label="Add to prompt" onPress={() => attach($, file.path)} />
+            {isMarkdown && (
+              <Button key="markdown" plain hotkey="m" label={isRendered ? 'Source' : 'Preview'} onPress={() => update($, isSource, is => !is)} />
+            )}
             {e.surface === 'terminal' && (
               <Button key="find" plain hotkey="/" label="Find" onPress={() => find($, true)} />
             )}
@@ -542,7 +551,8 @@ export const register: Register = on => {
                 {part.source !== '' && <Code source={part.source} path={part.path} format="diff" wrap="truncate-end" />}
               </Box>
             ))}
-            {!file.isDiff && file.text !== '' && (
+            {isRendered && <Markdown text={file.text} />}
+            {!file.isDiff && !isRendered && file.text !== '' && (
               <Code source={file.text} path={file.path} startLine={1} wrap="truncate-end" />
             )}
           </Box>

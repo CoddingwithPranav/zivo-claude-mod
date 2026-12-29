@@ -94,6 +94,8 @@ declare module 'claude-code' {
       tree: Shaped<Tree>
       preview: Shaped<Preview | null>
       hasGlyphs: boolean
+      /** A Markdown file shows as written, not as it reads. */
+      isSource: boolean
       /** Explorer mode. Off, Claude Code looks as it does without the mod. */
       isOn: boolean
       /** What Claude is doing to the files right now. */

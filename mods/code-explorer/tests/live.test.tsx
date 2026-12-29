@@ -447,3 +447,27 @@ test('without a desktop a file is viewed in the explorer', async ($, on) => {
   expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
   await ui.unmount()
 })
+
+test('a Markdown file shows as it reads, and m switches to its source and back', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, {})
+  const disk = project(on)
+  disk.files[''] = ['app.ts', 'NOTES.md']
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  await ui.press({ key: 'open:NOTES.md' })
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+  expect(await ui.find({ type: 'Code' })).toBe(undefined)
+  await ui.press({ key: 'markdown' })
+  expect(await ui.find({ type: 'Markdown' })).toBe(undefined)
+  expect(await ui.find({ type: 'Code' })).toBeDefined()
+  await ui.press({ key: 'markdown' })
+  expect(await ui.find({ type: 'Markdown' })).toBeDefined()
+
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'open:app.ts' })
+  expect(await ui.find({ key: 'markdown' })).toBe(undefined)
+  expect(await ui.find({ type: 'Code' })).toBeDefined()
+  await ui.unmount()
+})
