@@ -27,6 +27,7 @@ It is a plugin that uses Claude Code's public plugin API. It changes no file of 
 ## Watching Claude work
 
 - The file Claude is on shimmers: blue while it reads, amber while it edits, green when it made the file. The light fades once it is done.
+- The folder that file is in shimmers with it, in the same color. With several files at work in one folder, an edit shows over a read.
 - Files a command changed light up too, when git sees the change and there are at most 12.
 - Closed folders open to show the file, and close again 10 seconds after Claude's last touch. A folder you open yourself stays open.
 - The tree scrolls to the file, unless the keyboard is in the tree.

@@ -96,6 +96,40 @@ test('a file Claude reads shimmers in its opened folder, fades, and the folder c
   await ui.unmount()
 })
 
+test('the open folder of the file shimmers with it, and a click still closes it', async ($, on) => {
+  const clock = mock.clock(on)
+  project(on)
+  let answer: () => void = () => undefined
+  on('tool.call', async () => {
+    await new Promise<void>(resolve => { answer = resolve })
+    return { result: {} } as never
+  })
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane())
+  const editing = $.tool.call({ tool: 'Edit', file_path: CART, old_string: 'a', new_string: 'b' })
+  await clock.advance(1000)
+  const FOLDER = 'glow:src/deep'
+  expect((await ui.find({ key: FOLDER }))?.props).toMatchObject({ props: { mode: 'live', name: 'deep', tone: '#ffb454' } })
+  expect(await ui.find({ key: 'glow:src' })).toBe(undefined)
+
+  const colors = async () => (await ui.findAll({ type: 'Text', in: FOLDER })).map(one => one.props.color).join()
+  const first = await colors()
+  await ui.advance(300)
+  expect(await colors()).not.toBe(first)
+
+  answer()
+  await editing
+  await clock.advance(100)
+  expect((await ui.find({ key: FOLDER }))?.props).toMatchObject({ props: { mode: 'leaving' } })
+  await ui.pointer({ type: 'down', x: 5, y: 0, button: 'left', in: FOLDER })
+  await clock.advance(100)
+  expect(await ui.find({ key: GLOW })).toBe(undefined)
+  await clock.advance(2500)
+  expect(await ui.find({ key: 'open:src/deep' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('folders opened for Claude close after ten seconds; one the person opened stays', async ($, on) => {
   const clock = mock.clock(on)
   project(on)

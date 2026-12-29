@@ -22,14 +22,19 @@ export const relativeTo = (root: string, path: string): string | undefined => {
 export const foldersOf = (path: string): string[] =>
   path.split('/').slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join('/'))
 
-/** The glow each row on show gets: a file's own, else the nearest folder above it. */
+/** Which light a folder shows when several files in it are lit: work under way first, then a change over a read. */
+const weightOf = ({ tone, isLeaving }: Glow): number => (isLeaving ? 0 : 2) + (tone === 'read' ? 0 : 1)
+
+/** The glow each row on show gets: a file's own, and that of the nearest folder on show above it. */
 export const glowOnRows = (glow: Readonly<Record<string, Glow>>, shown: ReadonlySet<string>): Map<string, Glow> => {
   const lit = new Map<string, Glow>()
   for (const [path, one] of Object.entries(glow)) {
-    const row = [path, ...foldersOf(path).reverse()].find(at => shown.has(at))
-    if (row === undefined) continue
-    const held = lit.get(row)
-    if (held === undefined || (held.isLeaving && !one.isLeaving)) lit.set(row, one)
+    const folder = foldersOf(path).reverse().find(at => shown.has(at))
+    for (const row of [path, folder]) {
+      if (row === undefined || !shown.has(row)) continue
+      const held = lit.get(row)
+      if (held === undefined || weightOf(one) > weightOf(held)) lit.set(row, one)
+    }
   }
   return lit
 }

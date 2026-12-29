@@ -19,6 +19,21 @@ describe('glow', () => {
     expect([...lit]).toEqual([['src', { tone: 'write', isLeaving: false }]])
   })
 
+  test('a file on show lights the folder it is in too, and no folder further up', () => {
+    const glow = { tone: 'read', isLeaving: false } as const
+    const lit = glowOnRows({ 'src/deep/a.ts': glow }, new Set(['src', 'src/deep', 'src/deep/a.ts', 'src/deep/b.ts']))
+    expect([...lit]).toEqual([['src/deep/a.ts', glow], ['src/deep', glow]])
+  })
+
+  test('a folder with several files at work shows the edit over the read', () => {
+    const read = { tone: 'read', isLeaving: false } as const
+    const write = { tone: 'write', isLeaving: false } as const
+    const shown = new Set(['src', 'src/a.ts', 'src/b.ts'])
+    expect(glowOnRows({ 'src/a.ts': read, 'src/b.ts': write }, shown).get('src')).toEqual(write)
+    expect(glowOnRows({ 'src/b.ts': write, 'src/a.ts': read }, shown).get('src')).toEqual(write)
+    expect(glowOnRows({ 'src/b.ts': write, 'src/a.ts': read }, shown).get('src/a.ts')).toEqual(read)
+  })
+
   test('work still running wins over work that is done', () => {
     const lit = glowOnRows(
       { 'src/a.ts': { tone: 'read', isLeaving: false }, 'src/b.ts': { tone: 'write', isLeaving: true } },
