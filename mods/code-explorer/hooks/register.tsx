@@ -487,7 +487,7 @@ export const register: Register = on => {
             props={{ text: doing, isBusy, color: isBusy ? '#ffb454' : '#73c991' } satisfies SpinnerProps}
           />
         ) : (
-          <Text dimColor wrap="truncate-end">jk hl move  d diff  / find  q quit</Text>
+          <Text dimColor wrap="truncate-end">jk hl move  / find  q quit</Text>
         )}
         <Box gap={1}>
           <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => refresh($)} />
