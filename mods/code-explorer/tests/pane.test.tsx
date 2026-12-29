@@ -22,6 +22,8 @@ type On = Parameters<TestBody>[1]
 /** Stands for the engine: a small repository on a disk. */
 const project = (on: On, filled: string[] = []): void => {
   on('session.root', () => ({ value: '/work/shop' }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'explorer' } }))
   on('ui.panes', () => ({ value: [] }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.scroll', () => ({}))
@@ -44,14 +46,17 @@ const project = (on: On, filled: string[] = []): void => {
 }
 
 test('lists files, opens a folder, previews a file and adds it to the prompt', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
+  mock.store(on)
   const filled: string[] = []
   project(on, filled)
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work/shop' })
+  await clock.advance(100)
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    await ui.press({ key: 'refresh' })
-    await ui.press({ key: 'collapse' })
+    // They work by key, or by themselves.
+    for (const key of ['refresh', 'collapse', 'icons']) expect(await ui.find({ key })).toBe(undefined)
 
     expect((await ui.find({ key: 'open:app.ts' }))?.text).toContain('app.ts')
     expect(await ui.find({ key: 'open:.git' })).toBe(undefined)
@@ -59,9 +64,11 @@ test('lists files, opens a folder, previews a file and adds it to the prompt', a
 
     await ui.press({ key: 'open:src' })
     expect(await ui.find({ key: 'open:src/deep.py' })).toBeDefined()
+    await ui.press({ key: 'open:src' })
 
     await ui.press({ key: 'open:app.ts' })
     expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
+    expect(await ui.find({ key: 'changes' })).toBe(undefined)
     await ui.press({ key: 'attach' })
     expect(filled.at(-1)).toBe('@app.ts ')
     await ui.press({ key: 'back' })

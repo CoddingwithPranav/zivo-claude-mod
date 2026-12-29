@@ -3,6 +3,7 @@
 import type { Live } from '../types'
 
 export const PANE = 'explorer'
+export const FINDER = 'finder'
 export const IDLE: Live = { glow: {}, doing: '', isBusy: false }
 
 /** What the terminal last drew: how many rows fit, and whether the keys are in the pane. */

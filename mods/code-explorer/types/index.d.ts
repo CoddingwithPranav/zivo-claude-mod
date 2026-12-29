@@ -63,12 +63,23 @@ export type Cursor = {
   top: number
 }
 
-export type Search = {
-  text: string
-  /** True while keys are letters of the search, until Enter or Esc. */
-  isTyping: boolean
-  /** The row the search began on. */
-  from: string
+/** A file the finder found, and the places in its path of the letters that matched. */
+export type Match = { path: string; at: number[] }
+
+/** What the person typed in the finder. `at` counts from the best match, 0. */
+export type Typed = { query: string; at: number; act?: 'preview' | 'edit' | 'attach' }
+
+export type Finder = {
+  query: string
+  at: number
+  matches: Match[]
+  /** How many files match, and how many there are. */
+  total: number
+  all: number
+  /** Why there are no matches to show. */
+  note: string
+  /** The start of the file selected. */
+  preview: Preview | null
 }
 
 declare module 'claude-code' {
@@ -84,7 +95,7 @@ declare module 'claude-code' {
       /** Changed lines by relative path. */
       stats: Shaped<Record<string, Counts>>
       cursor: Shaped<Cursor>
-      search: Shaped<Search>
+      finder: Shaped<Finder>
     }
   }
 }

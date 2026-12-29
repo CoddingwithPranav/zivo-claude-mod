@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NO_SEARCH, cursorAt, rowAt, scrolledBy, stepFor } from '../hooks/keys'
+import { cursorAt, rowAt, scrolledBy, stepFor } from '../hooks/keys'
 import type { Act, View } from '../hooks/keys'
 import type { Row } from '../types'
 
@@ -15,7 +15,7 @@ const OPEN = [row('src', 'dir'), row('src/deep.py', 'file'), row('src/+', 'note'
 
 /** Presses keys in turn, keeping what each one left. */
 const play = (start: Partial<View>, ...keys: string[]) => {
-  let view: View = { rows: CLOSED, open: [], cursor: '', search: NO_SEARCH, file: undefined, isPending: false, ...start }
+  let view: View = { rows: CLOSED, open: [], cursor: '', file: undefined, isPending: false, ...start }
   const acts: Act[] = []
   const passed: string[] = []
   for (const key of keys) {
@@ -41,7 +41,7 @@ test('j, k, gg and G move and stop at the ends', () => {
   expect(play({ cursor: 'src' }, 'g', 'j', 'g').cursor).toBe('app.ts')
   // Rows that are only notes are stepped over.
   expect(play({ rows: OPEN, open: ['src'], cursor: 'src/deep.py' }, 'j').cursor).toBe('app.ts')
-  expect(stepFor({ rows: CLOSED, open: [], cursor: '', search: NO_SEARCH, file: undefined, isPending: false }, { key: 'g', shift: true })).toEqual({ cursor: 'zoo.md' })
+  expect(stepFor({ rows: CLOSED, open: [], cursor: '', file: undefined, isPending: false }, { key: 'g', shift: true })).toEqual({ cursor: 'zoo.md' })
 })
 
 test('l opens and enters a folder, h climbs out and closes it', () => {
@@ -54,24 +54,9 @@ test('l opens and enters a folder, h climbs out and closes it', () => {
   expect(play({ cursor: 'app.ts' }, 'l').acts).toEqual([{ do: 'preview', path: 'app.ts' }])
 })
 
-test('/ finds as you type, letters are text, and Esc goes back', () => {
-  expect(play({}, '/', 'z', 'o')).toMatchObject({ cursor: 'zoo.md', search: { text: 'zo', isTyping: true } })
-  expect(play({}, '/', 'z', 'escape')).toMatchObject({ cursor: 'src', search: NO_SEARCH, passed: [] })
-  expect(play({}, '/', 'q', 'backspace', 'a', 'return')).toMatchObject({ cursor: 'app.ts', acts: [], search: { text: 'a', isTyping: false } })
-  expect(play({}, '/', 'backspace').search).toEqual(NO_SEARCH)
-  // A search that finds nothing leaves the cursor where it began.
-  expect(play({ cursor: 'app.ts' }, '/', 'x', 'y').cursor).toBe('app.ts')
-  // A capital makes case count.
-  expect(play({}, '/', 'Z').cursor).toBe('src')
-})
-
-test('n and N repeat a search and go around', () => {
-  const found = ['/', '.', 'return'] as const
-  expect(play({}, ...found).cursor).toBe('app.ts')
-  expect(play({}, ...found, 'n').cursor).toBe('zoo.md')
-  expect(play({}, ...found, 'n', 'n').cursor).toBe('app.ts')
-  expect(play({}, ...found, 'N').cursor).toBe('zoo.md')
-  expect(play({}, 'n').cursor).toBe('')
+test('c and i work in the tree with no button, and / is left to its own', () => {
+  expect(play({}, 'c', 'i', '/')).toMatchObject({ acts: [{ do: 'collapse' }, { do: 'icons' }], passed: ['/'] })
+  expect(play({ file: 'app.ts' }, 'c', 'i', 'r').passed).toEqual(['c', 'i', 'r'])
 })
 
 test('Enter, e, a and q act on the row; Esc stays Claude Code\'s', () => {
@@ -85,7 +70,7 @@ test('Enter, e, a and q act on the row; Esc stays Claude Code\'s', () => {
     passed: ['escape'],
   })
   expect(play({}, 'e').acts).toEqual([])
-  expect(stepFor({ rows: CLOSED, open: [], cursor: '', search: NO_SEARCH, file: undefined, isPending: false }, { key: 'j', ctrl: true })).toBe(undefined)
+  expect(stepFor({ rows: CLOSED, open: [], cursor: '', file: undefined, isPending: false }, { key: 'j', ctrl: true })).toBe(undefined)
 })
 
 test('in a preview the same keys scroll it', () => {

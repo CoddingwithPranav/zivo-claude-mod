@@ -1,6 +1,6 @@
 {
   "name": "code-explorer",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "A VS Code style file explorer beside the chat that shows, live, which files Claude reads and edits",
   "types": "./types/index.d.ts",
   "license": "MIT",

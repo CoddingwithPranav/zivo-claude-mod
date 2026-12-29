@@ -1,23 +1,27 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Preview, Row } from '../types'
+import type { Preview, Row, Typed } from '../types'
 import { TONE_COLOR, foldersOf, glowOnRows, newIn, splitDiff } from './activity'
-import { MAX_ROWS, refresh } from './files'
+import { MAX_ROWS, changed, keepFresh, readFile, refresh } from './files'
+import { NO_FINDER, openFinder, sift } from './finder'
+import { BORDER, TITLE, around } from './frame'
 import type { GlowProps } from './glow'
-import { NO_SEARCH, cursorAt, scrolledBy, stepFor } from './keys'
+import { cursorAt, scrolledBy, stepFor } from './keys'
 import type { Act } from './keys'
 import { afterCommand, begin, claim, finish, forget, isOpen, lookAtGit } from './live'
+import type { ResultsProps } from './results'
 import type { SpinnerProps } from './spinner'
-import { IDLE, PANE, absolute, reasonOf, seen } from './state'
+import { FINDER, IDLE, PANE, absolute, reasonOf, seen } from './state'
 import { EMPTY, MARK_COLOR, fit, iconFor, markFor, mention, printable, spreadMarks } from './tree'
+import { typeKey } from './typing'
 
 const tree = atom({ plugin: 'code-explorer', key: 'tree' } as const, EMPTY, { shape: 'tree-1' })
 const preview = atom({ plugin: 'code-explorer', key: 'preview' } as const, null, { shape: 'preview-2' })
 const isOn = atom({ plugin: 'code-explorer', key: 'isOn' } as const, false)
 const hasGlyphs = atom({ plugin: 'code-explorer', key: 'hasGlyphs' } as const, false)
 const cursor = atom({ plugin: 'code-explorer', key: 'cursor' } as const, { path: '', top: 0 }, { shape: 'cursor-1' })
-const search = atom({ plugin: 'code-explorer', key: 'search' } as const, NO_SEARCH, { shape: 'search-1' })
+const finder = atom({ plugin: 'code-explorer', key: 'finder' } as const, NO_FINDER, { shape: 'finder-1' })
 const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { shape: 'live-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
@@ -27,6 +31,8 @@ const PREVIEW_COLUMNS = 90
 const INLINE_ROWS = 16
 const PREVIEW_BYTES = 64 * 1024
 const DIFF_LETTERS = 80_000
+// Telescope, too, leaves the preview out where the window is narrow.
+const FINDER_PREVIEW_FROM = 100
 const DIFF_TIMEOUT_MS = 8000
 
 const show = ($: EngineInterface, columns: number, hasKeys = false) =>
@@ -49,7 +55,6 @@ const enter = async ($: EngineInterface) => {
   const opened = await show($, TREE_COLUMNS, true)
   void (async () => {
     await update($, preview, () => null)
-    await update($, search, () => NO_SEARCH)
     await setMode($, true)
     await refresh($)
   })().catch(() => undefined)
@@ -74,19 +79,6 @@ const toggleFolder = async ($: EngineInterface, path: string): Promise<void> => 
     open: now.open.includes(path) ? now.open.filter(one => one !== path) : [...now.open, path],
   }))
   await refresh($)
-}
-
-const readFile = async ($: EngineInterface, root: string, path: string): Promise<Preview> => {
-  const file = absolute(root, path)
-  try {
-    const { size } = await $.fs.stat(file)
-    const text = await $.fs.read(file, { length: PREVIEW_BYTES })
-    if (text.includes('\0')) return { path, text: '', isDiff: false, note: 'Binary file, no preview.' }
-    const note = size === 0 ? 'Empty file.' : size > PREVIEW_BYTES ? 'Showing the first 64 KB.' : ''
-    return { path, text: printable(text), isDiff: false, note }
-  } catch (error) {
-    return { path, text: '', isDiff: false, note: `Cannot read it: ${reasonOf(error)}` }
-  }
 }
 
 /** What changed in a file or a folder since the last commit. */
@@ -118,10 +110,12 @@ const readDiff = async ($: EngineInterface, root: string, path: string): Promise
   }
 }
 
-const openPreview = async ($: EngineInterface, root: string, path: string, isDiff = false): Promise<void> => {
-  const shown = isDiff ? await readDiff($, root, path) : await readFile($, root, path)
+const openPreview = async (
+  $: EngineInterface, root: string, path: string, isDiff = false, hasKeys = false,
+): Promise<void> => {
+  const shown = isDiff ? await readDiff($, root, path) : await readFile($, root, path, PREVIEW_BYTES)
   await update($, preview, () => shown)
-  await show($, PREVIEW_COLUMNS)
+  await show($, PREVIEW_COLUMNS, hasKeys)
   // Only a nicety: a surface that cannot scroll still shows the preview.
   await $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
 }
@@ -131,9 +125,9 @@ const reloadPreview = async ($: EngineInterface): Promise<void> => {
   const held = await read($, preview)
   if (held === null) return
   const { root } = await read($, tree)
-  const shown = held.isDiff ? await readDiff($, root, held.path) : await readFile($, root, held.path)
+  const shown = held.isDiff ? await readDiff($, root, held.path) : await readFile($, root, held.path, PREVIEW_BYTES)
   // The person may have gone back, or on to another file, meanwhile.
-  await update($, preview, now => (now?.path === held.path && now.isDiff === held.isDiff ? shown : now))
+  await update($, preview, now => (now?.path === held.path && now.isDiff === held.isDiff ? changed(now, shown) : now))
 }
 
 const openRow = async ($: EngineInterface, path: string): Promise<void> => {
@@ -169,6 +163,62 @@ const attach = async ($: EngineInterface, path: string): Promise<void> => {
   if (!filled.isFilled) $.ui.toast('The prompt cannot take text right now.')
 }
 
+const collapseAll = async ($: EngineInterface): Promise<void> => {
+  for (const folder of (await read($, tree)).open) claim(folder)
+  await update($, tree, now => ({ ...now, open: [] }))
+  await refresh($)
+}
+
+const switchIcons = async ($: EngineInterface): Promise<void> => {
+  await $.store.set('hasGlyphs', await update($, hasGlyphs, is => !is))
+}
+
+/** Opens the folders above a file and puts the cursor on it. */
+const reveal = async ($: EngineInterface, path: string): Promise<void> => {
+  claim(path)
+  await update($, tree, now => ({ ...now, open: [...new Set([...now.open, ...foldersOf(path)])] }))
+  await refresh($)
+  await moveTo($, path)
+}
+
+// The explorer as the finder found it; a reload forgetting it leaves /explorer to bring it back.
+let behind = { isShown: false, hasKeys: false }
+
+/** Opens the finder. A pane that holds the keys lets no other have them, so the explorer steps aside. */
+const find = async ($: EngineInterface, hasKeys: boolean): Promise<void> => {
+  const panes = await $.ui.panes()
+  if (!panes.some(pane => pane.id === FINDER)) behind = { isShown: panes.some(pane => pane.id === PANE), hasKeys }
+  if (behind.isShown) await $.ui.close({ id: PANE })
+  await openFinder($)
+}
+
+/** The finder has closed: the explorer comes back as it was. */
+const comeBack = async ($: EngineInterface, hasKeys: boolean): Promise<void> => {
+  if (!behind.isShown) return
+  await show($, (await read($, preview)) === null ? TREE_COLUMNS : PREVIEW_COLUMNS, hasKeys)
+  await refresh($)
+}
+
+/** What the person typed in the finder: shows its matches, or acts on the file selected. */
+const follow = async ($: EngineInterface, typed: Typed): Promise<void> => {
+  const path = await sift($, typed)
+  if (typed.act === undefined || path === undefined) return
+  await $.ui.close({ id: FINDER })
+  if (typed.act === 'attach') {
+    await comeBack($, false)
+    return attach($, path)
+  }
+  const root = await $.session.root()
+  if (typed.act === 'edit') {
+    await comeBack($, behind.hasKeys)
+    await edit($, root, path)
+  } else {
+    await openPreview($, root, path, false, true)
+    await setMode($, true)
+  }
+  await reveal($, path)
+}
+
 const perform = async ($: EngineInterface, act: Exclude<Act, { do: 'scroll' }>): Promise<void> => {
   const { root } = await read($, tree)
   switch (act.do) {
@@ -179,6 +229,8 @@ const perform = async ($: EngineInterface, act: Exclude<Act, { do: 'scroll' }>):
     case 'attach': return attach($, act.path)
     case 'back': return closePreview($)
     case 'hide': return hide($)
+    case 'collapse': return collapseAll($)
+    case 'icons': return switchIcons($)
   }
 }
 
@@ -196,11 +248,19 @@ export const register: Register = on => {
         description: 'Switch between normal mode and explorer mode',
         immediate: true,
       })
+      if (e.surface === 'terminal') {
+        await $.command.register({ name: 'find', description: 'Find a file in the project', immediate: true })
+      }
       const glyphs = await $.store.get('hasGlyphs')
       await update($, hasGlyphs, () => glyphs === true)
       await forget($)
       // Start on the tree: a reload may have left a preview up.
       await update($, preview, () => null)
+      keepFresh($, async () => {
+        if (!(await isOpen($))) return
+        await refresh($)
+        await reloadPreview($)
+      })
       // The desktop app and VS Code have a file tree of their own.
       if (e.surface === 'terminal' && (await $.store.get('isClosed')) !== true) {
         await show($, TREE_COLUMNS)
@@ -227,6 +287,11 @@ export const register: Register = on => {
     return { text: opened.isPlaced ? 'Explorer mode. Esc returns to the prompt.' : `Explorer is waiting: ${opened.reason}` }
   })
 
+  on('command.run', { command: 'find' }, async $ => {
+    await find($, false)
+    return {}
+  })
+
   // From the prompt, as a leader key: into the explorer, opening it if need be.
   on('ui.key', { component: 'Prompt', key: 'ctrl+x e' }, async $ => {
     await enter($)
@@ -234,18 +299,12 @@ export const register: Register = on => {
   })
 
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    const [{ rows, open }, file, at, found] = await Promise.all([
-      read($, tree),
-      read($, preview),
-      read($, cursor),
-      read($, search),
-    ])
-    const step = stepFor({ rows, open, cursor: at.path, search: found, file: file?.path, isPending }, e)
+    const [{ rows, open }, file, at] = await Promise.all([read($, tree), read($, preview), read($, cursor)])
+    const step = stepFor({ rows, open, cursor: at.path, file: file?.path, isPending }, e)
     isPending = step?.isPending === true
     if (step === undefined) return next(e)
 
-    const { search: sought, cursor: path, act } = step
-    if (sought !== undefined) await update($, search, () => sought)
+    const { cursor: path, act } = step
     if (path !== undefined) await moveTo($, path)
     if (act?.do === 'scroll') return next({ ...e, action: act.action })
     // Not waited for: a key is held 50 ms at most, and git may take longer.
@@ -276,6 +335,9 @@ export const register: Register = on => {
     const closed = await next(e)
     if (e.id === PANE && e.origin.kind === 'person') {
       await setMode($, false).catch(() => undefined)
+    }
+    if (e.id === FINDER && e.origin.kind === 'person') {
+      void comeBack($, behind.hasKeys).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
     }
     return closed
   })
@@ -317,6 +379,70 @@ export const register: Register = on => {
     return ran
   })
 
+  // Not waited for: an editor may run in it.
+  on('ui.message', { component: 'Pane', requestId: FINDER }, async ($, e) => {
+    void follow($, e.data as Typed).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
+    return {}
+  })
+  // Raised only where the finder has not the whole window: there its keys come here.
+  on('ui.key', { component: 'Pane', requestId: FINDER }, async ($, e, next) => {
+    const now = await read($, finder)
+    const typed = typeKey({ query: now.query, at: now.at }, e, now.matches.length)
+    if (typed === undefined) return next(e)
+    void follow($, typed).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
+    return {}
+  })
+
+  on('ui.render', { component: 'Pane', requestId: FINDER }, async ($, e, next) => {
+    if (e.surface !== 'terminal') return next(e)
+    const { Box, Client, Code, Text } = $.ui.resolve(e)
+    const { preview: file, ...found } = await read($, finder)
+    const width = e.props.bodyColumns
+    const height = Math.max(6, e.props.scroll.bodyRows)
+    const left = width < FINDER_PREVIEW_FROM ? width : Math.floor(width * 0.45)
+    const right = width - left
+    const [before, after] = around(' File Preview ', right)
+    const side = <Text color={BORDER}>{Array.from({ length: height - 2 }, () => '│').join('\n')}</Text>
+
+    return (
+      <Box height={height}>
+        <Client
+          key="results"
+          module="./results.tsx"
+          width={left}
+          height={height}
+          autoFocus
+          props={{
+            ...found, width: left, height,
+            hasGlyphs: await read($, hasGlyphs),
+            isTyping: e.props.placement === 'full',
+          } satisfies ResultsProps}
+        />
+        {right > 0 && (
+          <Box flexDirection="column" width={right} height={height}>
+            <Text color={BORDER}>╭{before}<Text color={TITLE}> File Preview </Text>{after}╮</Text>
+            <Box height={height - 2}>
+              {side}
+              <Box flexDirection="column" width={right - 2} height={height - 2} overflow="hidden">
+                {file !== null && file.text === '' && <Text dimColor> {file.note}</Text>}
+                {file !== null && file.text !== '' && (
+                  <Code
+                    source={file.text.split('\n').slice(0, height - 2).join('\n')}
+                    path={file.path}
+                    startLine={1}
+                    wrap="truncate-end"
+                  />
+                )}
+              </Box>
+              {side}
+            </Box>
+            <Text color={BORDER}>╰{'─'.repeat(Math.max(0, right - 2))}╯</Text>
+          </Box>
+        )}
+      </Box>
+    )
+  })
+
   // A click on a row while it is animated, when it is not a Button.
   on('ui.message', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (!e.element.startsWith('glow:')) return next(e)
@@ -343,16 +469,10 @@ export const register: Register = on => {
           <Box gap={1} flexWrap="wrap">
             <Button key="back" plain hotkey="b" label="Back" onPress={() => closePreview($)} />
             <Button key="edit" plain hotkey="e" label="Edit" onPress={() => edit($, root, file.path)} />
-            {rows.find(row => row.path === file.path)?.kind !== 'dir' && (
-              <Button
-                key="changes"
-                plain
-                hotkey="c"
-                label={file.isDiff ? 'Whole file' : 'Changes'}
-                onPress={() => openPreview($, root, file.path, !file.isDiff)}
-              />
-            )}
             <Button key="attach" plain hotkey="a" label="Add to prompt" onPress={() => attach($, file.path)} />
+            {e.surface === 'terminal' && (
+              <Button key="find" plain hotkey="/" label="Find" onPress={() => find($, true)} />
+            )}
           </Box>
           {file.note !== '' && <Text dimColor>{file.note}</Text>}
           <Box overflowY="scroll" flexDirection="column" paddingRight={1}>
@@ -372,8 +492,6 @@ export const register: Register = on => {
     }
 
     const glyphs = await read($, hasGlyphs)
-    const sought = await read($, search)
-    const isSought = sought.isTyping || sought.text !== ''
     const held = await read($, cursor)
     // Drawing every row of a big folder on each key falls behind a held key,
     // and the keys then spill into the prompt. So: the rows on show alone.
@@ -382,7 +500,7 @@ export const register: Register = on => {
     const counts = await read($, stats)
     if (isWindowed) {
       seen.isFocused = e.props.isFocused
-      const others = 3 + (isSought ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
+      const others = 2 + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
       seen.height = Math.max(1, e.props.scroll.bodyRows - others)
     }
     const { path: here, top } = isWindowed ? cursorAt(rows, held.path, held.top, seen.height) : held
@@ -470,11 +588,6 @@ export const register: Register = on => {
           {shown.map(draw)}
           {rows.length >= MAX_ROWS && <Text dimColor>Close a folder to see more.</Text>}
         </Box>
-        {isSought && (
-          <Text color="#e2c08d" wrap="truncate-start">
-            /{sought.text}{sought.isTyping ? '▏' : ''}
-          </Text>
-        )}
         {branch !== '' && (
           <Text color="#4daafc" wrap="truncate-end">
             {glyphs ? '\ue725' : '⎇'} {branch}
@@ -487,32 +600,12 @@ export const register: Register = on => {
             props={{ text: doing, isBusy, color: isBusy ? '#ffb454' : '#73c991' } satisfies SpinnerProps}
           />
         ) : (
-          <Text dimColor wrap="truncate-end">jk hl move  / find  q quit</Text>
+          <Box gap={2}>
+            <Text dimColor>jk hl move</Text>
+            {isWindowed && <Button key="find" plain hotkey="/" label="Find" onPress={() => find($, true)} />}
+            <Text dimColor>q quit</Text>
+          </Box>
         )}
-        <Box gap={1}>
-          <Button key="refresh" plain hotkey="r" label="Refresh" onPress={() => refresh($)} />
-          <Button
-            key="collapse"
-            plain
-            hotkey="c"
-            label="Collapse"
-            onPress={async () => {
-              for (const folder of open) claim(folder)
-              await update($, tree, now => ({ ...now, open: [] }))
-              await refresh($)
-            }}
-          />
-          <Button
-            key="icons"
-            plain
-            hotkey="i"
-            label="Icons"
-            onPress={async () => {
-              await update($, hasGlyphs, is => !is)
-              await $.store.set('hasGlyphs', await read($, hasGlyphs))
-            }}
-          />
-        </Box>
       </Box>
     )
   })

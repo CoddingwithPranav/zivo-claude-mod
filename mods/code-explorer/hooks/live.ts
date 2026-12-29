@@ -7,13 +7,12 @@ import type { Glow, Tone } from '../types'
 import { LEAVE_MS, changedSince, foldersOf, relativeTo } from './activity'
 import type { Look } from './activity'
 import { refresh } from './files'
-import { NO_SEARCH, cursorAt } from './keys'
+import { cursorAt } from './keys'
 import { IDLE, PANE, seen } from './state'
 import { EMPTY } from './tree'
 
 const tree = atom({ plugin: 'code-explorer', key: 'tree' } as const, EMPTY, { shape: 'tree-1' })
 const cursor = atom({ plugin: 'code-explorer', key: 'cursor' } as const, { path: '', top: 0 }, { shape: 'cursor-1' })
-const search = atom({ plugin: 'code-explorer', key: 'search' } as const, NO_SEARCH, { shape: 'search-1' })
 const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { shape: 'live-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
@@ -129,7 +128,7 @@ async function follow($: EngineInterface, path: string): Promise<void> {
     await refresh($)
   }
   await scheduleCollapse($)
-  if (seen.isFocused || (await read($, search)).isTyping) return
+  if (seen.isFocused) return
   const { rows } = await read($, tree)
   await update($, cursor, was => cursorAt(rows, path, was.top, seen.height))
 }

@@ -1,13 +1,10 @@
 // The Neovim keys' plain logic: a key and what is on screen in, what to do out.
-import type { Cursor, Row, Search } from '../types'
-
-export const NO_SEARCH: Search = { text: '', isTyping: false, from: '' }
+import type { Cursor, Row } from '../types'
 
 export type View = {
   rows: readonly Row[]
   open: readonly string[]
   cursor: string
-  search: Search
   /** The path of the file on show in the preview, if one is. */
   file: string | undefined
   /** True right after a first `g`. */
@@ -16,11 +13,11 @@ export type View = {
 
 export type Act =
   | { do: 'toggle' | 'preview' | 'diff' | 'edit' | 'attach'; path: string }
-  | { do: 'back' | 'hide' }
+  | { do: 'back' | 'hide' | 'collapse' | 'icons' }
   | { do: 'scroll'; action: string }
 
 /** What a key comes to. An empty one takes the key and does nothing. */
-export type Step = { cursor?: string; search?: Search; isPending?: boolean; act?: Act }
+export type Step = { cursor?: string; isPending?: boolean; act?: Act }
 
 export type Key = { key: string; shift?: true; ctrl?: true; meta?: true }
 
@@ -52,41 +49,6 @@ export const scrolledBy = (rows: readonly Row[], now: Cursor, by: number, height
   return { path: near?.path ?? now.path, top }
 }
 
-/** The next row whose name holds `text`, from `cursor` on and around the end. */
-export const findRow = (
-  rows: readonly Row[],
-  text: string,
-  cursor: string,
-  way: 1 | -1,
-  isHereIncluded: boolean,
-): Row | undefined => {
-  const real = rows.filter(row => row.kind !== 'note')
-  // As vim's smartcase: a capital in the search makes case count.
-  const isExact = text !== text.toLowerCase()
-  const holds = (row: Row) => (isExact ? row.name : row.name.toLowerCase()).includes(text)
-  const here = Math.max(0, real.findIndex(row => row.path === cursor))
-  for (let i = isHereIncluded ? 0 : 1; i <= real.length; i += 1) {
-    const row = real[(((here + way * i) % real.length) + real.length) % real.length]
-    if (row !== undefined && holds(row)) return row
-  }
-  return undefined
-}
-
-const searchKey = (view: View, key: string): Step => {
-  const { rows, search } = view
-  if (key === 'return') return { search: { ...search, isTyping: false } }
-  if (key === 'escape') return { cursor: search.from, search: NO_SEARCH }
-  if (key === 'backspace' && search.text === '') return { cursor: search.from, search: NO_SEARCH }
-
-  const typed = key === 'space' ? ' ' : key
-  const text =
-    key === 'backspace' ? [...search.text].slice(0, -1).join('')
-    : [...typed].length === 1 ? search.text + typed
-    : search.text
-  const found = text === '' ? undefined : findRow(rows, text, search.from, 1, true)
-  return { cursor: found?.path ?? search.from, search: { ...search, text } }
-}
-
 const SCROLL: Record<string, string> = {
   j: 'pane:scrollDown', down: 'pane:scrollDown',
   k: 'pane:scrollUp', up: 'pane:scrollUp',
@@ -109,8 +71,10 @@ const previewKey = (view: View, path: string, key: string): Step | undefined => 
 }
 
 const treeKey = (view: View, key: string): Step | undefined => {
-  const { rows, open, search } = view
+  const { rows, open } = view
   if (key === 'q') return { act: { do: 'hide' } }
+  if (key === 'c') return { act: { do: 'collapse' } }
+  if (key === 'i') return { act: { do: 'icons' } }
 
   const real = rows.filter(row => row.kind !== 'note')
   const row = rowAt(rows, view.cursor)
@@ -143,13 +107,6 @@ const treeKey = (view: View, key: string): Step | undefined => {
       return { cursor: row.path, act: { do: 'diff', path: row.path } }
     case 'a':
       return { cursor: row.path, act: { do: 'attach', path: row.path } }
-    case '/':
-      return { search: { text: '', isTyping: true, from: row.path } }
-    case 'n': case 'N': {
-      if (search.text === '') return {}
-      const found = findRow(rows, search.text, row.path, key === 'n' ? 1 : -1, false)
-      return { cursor: found?.path ?? row.path }
-    }
     default: return undefined
   }
 }
@@ -162,5 +119,5 @@ export const stepFor = (view: View, pressed: Key): Step | undefined => {
   if (pressed.shift && !isLetter && key !== 'space') return undefined
 
   if (view.file !== undefined) return previewKey(view, view.file, key)
-  return view.search.isTyping ? searchKey(view, key) : treeKey(view, key)
+  return treeKey(view, key)
 }

@@ -1,6 +1,6 @@
 # code-explorer
 
-A VS Code style file explorer inside Claude Code's terminal. It docks beside the chat and shows, live, which files Claude reads and edits. It has git colors, previews, diffs and a dark theme to match.
+A VS Code style file explorer inside Claude Code's terminal. It docks beside the chat and shows, live, which files Claude reads and edits. It has git colors, previews, diffs, a file finder in the style of Telescope, and a dark theme to match.
 
 ```
 SHOP
@@ -34,6 +34,33 @@ It is a plugin that uses Claude Code's public plugin API. It changes no file of 
 
 Nothing moves while the window is in the background or when you asked Claude Code for less motion; the colors stay.
 
+## Finding a file
+
+`/` in the explorer, or `/find` at the prompt, opens a finder over the whole window: the results, the prompt under them, and a preview of the file selected. In a window narrower than 100 columns the preview is left out.
+
+Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/CartController.php`. Words apart by a space match in any order, and a capital makes case count.
+
+| Key | In the finder |
+| --- | --- |
+| `Up` `Down`, or `ctrl+p` `ctrl+n` | Select |
+| `Enter`, or a second click | Open it in the explorer |
+| `ctrl+e` | Edit in `$VISUAL` or `$EDITOR` |
+| `ctrl+a` | Put `@path` in the prompt |
+| `ctrl+w` `ctrl+u` | Delete a word, or all of it |
+| `Esc` | Close |
+
+It lists what git does not ignore, with [ripgrep](https://github.com/BurntSushi/ripgrep) where that is installed and with git where it is not. Outside a git repository it needs ripgrep.
+
+For a key at the prompt too, add this to `~/.claude/keybindings.json`:
+
+```json
+{
+  "bindings": [
+    { "context": "Chat", "bindings": { "ctrl+f": "command:find" } }
+  ]
+}
+```
+
 ## Two modes
 
 - **Normal**: Claude Code exactly as Anthropic draws it.
@@ -51,16 +78,16 @@ Nothing moves while the window is in the background or when you asked Claude Cod
 | `gg` `G` | First, last | Top, bottom |
 | `l` or `Enter` | Open a folder, preview a file | |
 | `h` | Close the folder, or go to the one above | Back to the tree |
-| `/` then `n` `N` | Find by name; next, previous | |
+| `/` | Find a file | Same |
 | `u` | | Page up |
 | `d` | Changes since the last commit, of a file or a whole folder | Page down |
-| `c` | Collapse all | Switch between the file and its changes |
+| `c` | Collapse all | |
 | `e` | Edit in `$VISUAL` or `$EDITOR` | Same |
 | `a` | Put `@path` in the prompt | Same |
-| `r` `i` | Refresh, Nerd Font icons | |
+| `i` | Nerd Font icons | |
 | `q` | Normal mode | Back to the tree |
 
-The mouse works too: click a folder or a file, and scroll with the wheel. `/` looks through the rows on show, so a closed folder is not searched.
+The mouse works too: click a folder or a file, and scroll with the wheel. The tree and the file on show refresh by themselves every few seconds.
 
 For the colors, run `/theme` and pick **Code Dark**. The font and the window background belong to your terminal.
 

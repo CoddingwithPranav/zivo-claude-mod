@@ -20,8 +20,8 @@ const said = (stdout: string, exitCode = 0) => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
 })
 
-/** A repository on a disk the test can change: names ending in `/` are folders. */
-const project = (on: On): Disk => {
+/** A repository on a disk the test can change: names ending in `/` are folders. `panes` hears what opens and closes. */
+const project = (on: On, panes: string[] = []): Disk => {
   const disk: Disk = {
     files: { '': ['app.ts', 'docs/', 'src/'], docs: ['a.md'], src: ['deep/'], 'src/deep': ['cart.ts'] },
     status: '## main\0',
@@ -33,7 +33,14 @@ const project = (on: On): Disk => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'explorer' } }))
   on('ui.panes', () => ({ value: [{ id: 'explorer', isPlaced: true, isShown: true }] }) as never)
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_, e) => {
+    panes.push(`open ${e.id} ${e.placement ?? 'dock'}`)
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', (_, e) => {
+    panes.push(`close ${e.id}`)
+    return { value: undefined } as never
+  })
   on('ui.scroll', () => ({}))
   on('fs.list', (_, e) => ({
     value: (disk.files[e.path.replace(/^\/work\/?/, '')] ?? []).map(name => ({
@@ -43,6 +50,7 @@ const project = (on: On): Disk => {
   on('fs.stat', () => ({ value: { kind: 'file', size: 3, mtimeMs: 0, isLink: false, version: 1 } }))
   on('fs.read', () => ({ value: 'const a = 1\n' }))
   on('process.run', (_, e) => {
+    if (e.argv[0] === 'rg') return said(['src/deep/cart.ts', 'docs/a.md', 'app.ts'].map(path => `${path}\0`).join(''))
     if (e.argv.includes('check-ignore')) return said('', 1)
     if (e.argv.includes('status')) return said(disk.status)
     if (e.argv.includes('--numstat')) return said(disk.numstat)
@@ -225,21 +233,6 @@ test('files outside the project and in node_modules open nothing', async ($, on)
   await ui.unmount()
 })
 
-test('a file on show turns into what changed in it', async ($, on) => {
-  const clock = mock.clock(on)
-  const disk = project(on)
-  disk.diff = 'diff --git a/app.ts b/app.ts\n--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-old\n+new\n'
-  await $.session.start(start)
-  await clock.advance(1000)
-  const ui = await $.ui.mount(pane(true))
-  await ui.press({ key: 'open:app.ts' })
-  await ui.press({ key: 'changes' })
-  const code = await ui.find({ type: 'Code' })
-  expect(code?.props.format).toBe('diff')
-  expect(code?.text).toContain('+new')
-  await ui.unmount()
-})
-
 test('the tree opens with the project name, and the files take every row left', async ($, on) => {
   const clock = mock.clock(on)
   const disk = project(on)
@@ -249,8 +242,8 @@ test('the tree opens with the project name, and the files take every row left', 
   const ui = await $.ui.mount(pane())
   expect(await ui.find({ type: 'Text', text: 'EXPLORER' })).toBe(undefined)
   expect(await ui.find({ type: 'Text', text: 'WORK' })).toBeDefined()
-  // 20 rows, less the name, the branch, the keys and the buttons.
-  expect(await ui.findAll({ type: 'Button', text: '.ts' })).toHaveLength(16)
+  // 20 rows, less the name, the branch and the keys.
+  expect(await ui.findAll({ type: 'Button', text: '.ts' })).toHaveLength(17)
   await ui.unmount()
 })
 
@@ -264,4 +257,58 @@ test('the rows of an opened folder stand there at once, with nothing moving', as
   expect(await ui.find({ key: 'open:docs/a.md' })).toBeDefined()
   expect(await ui.findAll({ type: 'Client' })).toHaveLength(0)
   await ui.unmount()
+})
+
+test('what changes outside Claude Code shows by itself', async ($, on) => {
+  const clock = mock.clock(on)
+  const disk = project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane())
+  disk.files[''] = [...disk.files['']!, 'made-elsewhere.ts']
+  disk.status = '## other\0'
+  expect(await ui.find({ key: 'open:made-elsewhere.ts' })).toBe(undefined)
+  await clock.advance(3000)
+  expect(await ui.find({ key: 'open:made-elsewhere.ts' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /other/ })).toBeDefined()
+  // And again, not only once.
+  disk.files[''] = ['app.ts']
+  await clock.advance(3000)
+  expect(await ui.find({ key: 'open:made-elsewhere.ts' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('/ finds a file in a closed folder, previews it, and opens it in the tree', async ($, on) => {
+  const clock = mock.clock(on)
+  const panes: string[] = []
+  project(on, panes)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const tree = await $.ui.mount(pane(true))
+  await tree.press({ key: 'find' })
+  expect(panes.at(-1)).toBe('open finder full')
+  await clock.advance(100)
+
+  const wide = { ...pane(true), requestId: 'finder' }
+  const ui = await $.ui.mount({
+    ...wide,
+    props: { ...wide.props, title: 'Find Files', placement: 'full', bodyColumns: 120 },
+  })
+  const drawn = async () => (await ui.findAll({ type: 'Text', in: 'results' })).map(one => one.text).join('')
+  expect(await drawn()).toContain('3/3')
+
+  for (const key of 'crt') await ui.key({ key })
+  await clock.advance(100)
+  expect(await drawn()).toContain('1/3')
+  expect(await drawn()).toContain('src/deep/')
+  expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
+
+  await ui.key({ key: 'return' })
+  await clock.advance(100)
+  expect(panes.slice(-2)).toEqual(['close finder', 'open explorer dock'])
+  await ui.unmount()
+  expect((await tree.find({ type: 'Code' }))?.text).toContain('const a = 1')
+  await tree.press({ key: 'back' })
+  expect(await tree.find({ key: 'open:src/deep/cart.ts' })).toBeDefined()
+  await tree.unmount()
 })

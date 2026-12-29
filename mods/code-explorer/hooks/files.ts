@@ -1,11 +1,11 @@
 // Reads the folder and git's view of it into the tree.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, Timer } from 'claude-code'
 
-import type { Counts, Row, Tree } from '../types'
+import type { Counts, Preview, Row, Tree } from '../types'
 import { parseNumstat } from './activity'
 import { absolute, reasonOf } from './state'
-import { EMPTY, byKindThenName, isHidden, parseStatus } from './tree'
+import { EMPTY, byKindThenName, isHidden, parseStatus, printable } from './tree'
 
 const tree = atom({ plugin: 'code-explorer', key: 'tree' } as const, EMPTY, { shape: 'tree-1' })
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
@@ -13,6 +13,23 @@ const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { sha
 export const MAX_ROWS = 1000
 const MAX_PER_FOLDER = 300
 const GIT_TIMEOUT_MS = 8000
+const REFRESH_MS = 3000
+
+/** What `next` changes of `now`; `now` itself where that is nothing, so that nothing is drawn again. */
+export const changed = <T>(now: T, next: T): T => (JSON.stringify(now) === JSON.stringify(next) ? now : next)
+
+export async function readFile($: EngineInterface, root: string, path: string, most: number): Promise<Preview> {
+  const file = absolute(root, path)
+  try {
+    const { size } = await $.fs.stat(file)
+    const text = await $.fs.read(file, { length: most })
+    if (text.includes('\0')) return { path, text: '', isDiff: false, note: 'Binary file, no preview.' }
+    const note = size === 0 ? 'Empty file.' : size > most ? `Showing the first ${most / 1024} KB.` : ''
+    return { path, text: printable(text), isDiff: false, note }
+  } catch (error) {
+    return { path, text: '', isDiff: false, note: `Cannot read it: ${reasonOf(error)}` }
+  }
+}
 
 /** One folder's rows, and those of each open folder in it. */
 async function listRows(
@@ -108,10 +125,10 @@ async function load($: EngineInterface): Promise<void> {
       const base = held.root === root ? held : { ...EMPTY, root }
       const rows = await listRows($, root, new Set(base.open))
       // The files first; git's colors when git has answered.
-      await update($, tree, now => ({ ...(now.root === root ? now : base), rows }))
+      await update($, tree, now => changed(now, { ...(now.root === root ? now : base), rows }))
       const { counts, ...git } = await readGit($, root, rows)
-      await update($, tree, now => (now.root === root ? { ...now, ...git } : now))
-      await update($, stats, () => counts)
+      await update($, tree, now => (now.root === root ? changed(now, { ...now, ...git }) : now))
+      await update($, stats, now => changed(now, counts))
     } while (isStale)
   } catch (error) {
     $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' })
@@ -125,4 +142,22 @@ export function refresh($: EngineInterface): Promise<void> {
   if (loading !== undefined) isStale = true
   else loading = load($)
   return loading
+}
+
+let waiting: Timer | undefined
+let turn = 0
+
+/** Runs `again` every few seconds, for what changes outside Claude Code. A project slow to read is read less often. */
+export function keepFresh($: EngineInterface, again: () => Promise<void>): void {
+  waiting?.cancel()
+  const mine = (turn += 1)
+  const wait = (ms: number): void => {
+    waiting = $.clock.after(ms, async () => {
+      const began = await $.clock.now()
+      await again().catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
+      const took = (await $.clock.now()) - began
+      if (mine === turn) wait(Math.max(REFRESH_MS, took * 10))
+    })
+  }
+  wait(REFRESH_MS)
 }
