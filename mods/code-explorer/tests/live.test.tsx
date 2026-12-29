@@ -239,3 +239,17 @@ test('a file on show turns into what changed in it', async ($, on) => {
   expect(code?.text).toContain('+new')
   await ui.unmount()
 })
+
+test('the tree opens with the project name, and the files take every row left', async ($, on) => {
+  const clock = mock.clock(on)
+  const disk = project(on)
+  disk.files[''] = Array.from({ length: 40 }, (_, i) => `f${i + 10}.ts`)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane())
+  expect(await ui.find({ type: 'Text', text: 'EXPLORER' })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: 'WORK' })).toBeDefined()
+  // 20 rows, less the name, the branch, the keys and the buttons.
+  expect(await ui.findAll({ type: 'Button', text: '.ts' })).toHaveLength(16)
+  await ui.unmount()
+})

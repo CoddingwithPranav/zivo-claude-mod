@@ -387,7 +387,7 @@ export const register: Register = on => {
     const fresh = await read($, entering)
     if (isWindowed) {
       seen.isFocused = e.props.isFocused
-      const others = 4 + (isSought ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
+      const others = 3 +(isSought ? 1 : 0) + (branch === '' ? 0 : 1) + (rows.length >= MAX_ROWS ? 1 : 0)
       seen.height = Math.max(1, e.props.scroll.bodyRows - others)
     }
     const { path: here, top } = isWindowed ? cursorAt(rows, held.path, held.top, seen.height) : held
@@ -469,7 +469,6 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Text color="#9d9d9d">EXPLORER</Text>
         <Box justifyContent="space-between" paddingRight={1}>
           <Text color="#cccccc" weight="bold" wrap="truncate-end">
             {fit(rootName.toUpperCase(), Math.max(4, width - 12))}

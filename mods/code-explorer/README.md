@@ -3,7 +3,6 @@
 A VS Code style file explorer inside Claude Code's terminal. It docks beside the chat and shows, live, which files Claude reads and edits. It has git colors, previews, diffs and a dark theme to match.
 
 ```
-EXPLORER
 SHOP
 › docs
 ⌄ src                             •
