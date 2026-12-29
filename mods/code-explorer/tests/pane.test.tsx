@@ -46,6 +46,7 @@ const project = (on: On, filled: string[] = []): void => {
 }
 
 test('lists files, opens a folder, previews a file and adds it to the prompt', async ($, on) => {
+  mock.env(on, {})
   const clock = mock.clock(on)
   mock.store(on)
   const filled: string[] = []

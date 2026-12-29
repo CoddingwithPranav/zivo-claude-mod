@@ -11,7 +11,7 @@ import type { GlowProps } from './glow'
 import { cursorAt, scrolledBy, stepFor } from './keys'
 import type { Act } from './keys'
 import { afterCommand, begin, claim, finish, forget, isOpen, lookAtGit } from './live'
-import { canPopUp, pickInPopup } from './popup'
+import { canPopUp, fileInPopup, pickInPopup } from './popup'
 import type { ResultsProps } from './results'
 import type { SpinnerProps } from './spinner'
 import { FINDER, IDLE, PANE, absolute, reasonOf, seen } from './state'
@@ -29,7 +29,7 @@ const live = atom({ plugin: 'code-explorer', key: 'live' } as const, IDLE, { sha
 const stats = atom({ plugin: 'code-explorer', key: 'stats' } as const, {}, { shape: 'stats-1' })
 
 const TREE_COLUMNS = 36
-const RESTING = '#37373d'
+const RESTING = '#264f78'
 const PREVIEW_COLUMNS = 90
 // Asked for where the window is too narrow to dock and the pane sits above the prompt.
 const INLINE_ROWS = 16
@@ -139,11 +139,17 @@ const reloadPreview = async ($: EngineInterface): Promise<void> => {
   await update($, preview, now => (now?.path === held.path && now.isDiff === held.isDiff ? changed(now, shown) : now))
 }
 
+/** Shows a file: in a window of its own, else in the explorer. */
+const view = async ($: EngineInterface, root: string, path: string): Promise<void> => {
+  if (!(await canPopUp($, ['less']))) return openPreview($, root, path)
+  await fileInPopup($, root, 'view', await editorOf($), absolute(root, path))
+}
+
 const openRow = async ($: EngineInterface, path: string): Promise<void> => {
   const { root, rows } = await read($, tree)
   await moveTo($, path)
   const isDir = rows.find(row => row.path === path)?.kind === 'dir'
-  await (isDir ? toggleFolder($, path) : openPreview($, root, path))
+  await (isDir ? toggleFolder($, path) : view($, root, path))
 }
 
 const closePreview = async ($: EngineInterface): Promise<void> => {
@@ -156,6 +162,7 @@ const editorOf = async ($: EngineInterface): Promise<string> =>
 
 const edit = async ($: EngineInterface, root: string, path: string): Promise<void> => {
   const editor = await editorOf($)
+  if (await canPopUp($, [])) return fileInPopup($, root, 'edit', editor, absolute(root, path))
   try {
     // The way git runs an editor, so one set with arguments works.
     const ran = await $.process.run(['sh', '-c', `${editor} "$1"`, 'sh', absolute(root, path)], {
@@ -222,7 +229,7 @@ const findInPopup = async ($: EngineInterface): Promise<void> => {
  * holds the keys lets no other have them, so for that one the explorer steps aside.
  */
 const find = async ($: EngineInterface, hasKeys: boolean): Promise<void> => {
-  if (await canPopUp($)) {
+  if (await canPopUp($, ['fzf', 'rg'])) {
     // Not waited for: the window stays open for as long as the person likes.
     void findInPopup($).catch(error => $.ui.log(`explorer: ${reasonOf(error)}`, { to: 'debug' }))
     return
@@ -269,7 +276,7 @@ const perform = async ($: EngineInterface, act: Exclude<Act, { do: 'scroll' }>):
   const { root } = await read($, tree)
   switch (act.do) {
     case 'toggle': return toggleFolder($, act.path)
-    case 'preview': return openPreview($, root, act.path)
+    case 'preview': return view($, root, act.path)
     case 'diff': return openPreview($, root, act.path, true)
     case 'edit': return edit($, root, act.path)
     case 'attach': return attach($, act.path)

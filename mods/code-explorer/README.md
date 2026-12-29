@@ -51,13 +51,15 @@ Type any letters of the path, in order: `cartcon` finds `app/Http/Controllers/Ca
 | Key | In the finder |
 | --- | --- |
 | `Up` `Down`, or `ctrl+p` `ctrl+n` | Select |
-| `Enter`, or a second click | Go to it in the explorer; `Enter` again shows the file |
+| `Enter`, or a second click | View it in the same window (inside Claude Code: go to it in the explorer) |
 | `ctrl+e` | Edit in `$VISUAL` or `$EDITOR` |
 | `ctrl+a` | Put `@path` in the prompt |
 | `ctrl+d` `ctrl+u` | Scroll the preview, in the floating window |
 | `Esc` | Close |
 
 Whichever way you pick a file, the explorer opens the folders above it and puts its cursor there.
+
+On an Omarchy desktop, viewing and editing a file from the explorer opens the same floating window: `q` closes the viewer, `e` goes on to edit. The editor is `$VISUAL` or `$EDITOR`; where that is one with a window of its own, such as VS Code, it is Neovim, Vim or vi instead. Anywhere else the file shows in the explorer and the editor takes over the terminal.
 
 It lists what git does not ignore, with [ripgrep](https://github.com/BurntSushi/ripgrep) where that is installed and with git where it is not. Outside a git repository it needs ripgrep.
 

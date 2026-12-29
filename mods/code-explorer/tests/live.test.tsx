@@ -23,6 +23,8 @@ type Disk = {
   diff: string
   /** What the finder's window answers. */
   found: string
+  /** What ran in a floating window. */
+  windows: string[]
   /** Whether the explorer is on the screen. */
   isShown: boolean
   prompt: { text: string; cursor: number }
@@ -41,6 +43,7 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
     diff: '',
     found: '',
     isShown: true,
+    windows: [],
     prompt: { text: '', cursor: 0 },
   }
   mock.store(on, stored)
@@ -71,7 +74,10 @@ const project = (on: On, panes: string[] = [], stored: Record<string, boolean> =
     return { isFilled: true }
   })
   on('process.run', (_, e) => {
-    if (e.argv.some(arg => arg.includes('TUI.find'))) return said(disk.found)
+    if (e.argv.some(arg => arg.includes('TUI.find'))) {
+      disk.windows.push(e.argv.slice(-3).join(' '))
+      return said(disk.found)
+    }
     if (e.argv[0] === 'rg') return said(['src/deep/cart.ts', 'docs/a.md', 'app.ts'].map(path => `${path}\0`).join(''))
     if (e.argv.includes('check-ignore')) return said('', 1)
     if (e.argv.includes('status')) return said(disk.status)
@@ -88,6 +94,7 @@ const GLOW = 'glow:src/deep/cart.ts'
 
 test('a file Claude reads shimmers in its opened folder, fades, and the folder closes again', async ($, on) => {
   const clock = mock.clock(on)
+  mock.env(on, {})
   project(on)
   let answer: () => void = () => undefined
   on('tool.call', async () => {
@@ -409,3 +416,32 @@ for (const key of ['', 'ctrl-a', 'ctrl-e']) {
     await ui.unmount()
   })
 }
+
+test('on a desktop a file is viewed and edited in a floating window, and the tree stays', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, { WAYLAND_DISPLAY: 'wayland-1', EDITOR: 'nvim' })
+  const disk = project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  await ui.press({ key: 'open:app.ts' })
+  await clock.advance(100)
+  expect(disk.windows).toEqual(['view nvim /work/app.ts'])
+  expect(await ui.find({ type: 'Code' })).toBe(undefined)
+  expect(await ui.find({ key: 'open:docs' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('without a desktop a file is viewed in the explorer', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.env(on, {})
+  const disk = project(on)
+  await $.session.start(start)
+  await clock.advance(1000)
+  const ui = await $.ui.mount(pane(true))
+  await ui.press({ key: 'open:app.ts' })
+  await clock.advance(100)
+  expect(disk.windows).toEqual([])
+  expect((await ui.find({ type: 'Code' }))?.text).toContain('const a = 1')
+  await ui.unmount()
+})
