@@ -5,6 +5,8 @@ import type { EngineInterface } from 'claude-code'
 export const UNIT = 'zivo-browser'
 export const START_HINT = `systemctl --user start ${UNIT}`
 export const INSTALL_HINT = 'sudo pacman -S xorg-server-xvfb x11vnc'
+/** Makes x11vnc take the clipboard at once; with no window manager it waits 45 s (see `ensure`). */
+export const CLIPBOARD_ENV = 'X11VNC_AVOID_WINDOWS=never'
 
 export type Options = {
   zivoDir: string
@@ -107,6 +109,10 @@ export async function ensure($: EngineInterface, options: Options): Promise<Ensu
       // x11vnc refuses to start at all under it: Zivo's virtual X screen is the only display it may see.
       '--property=UnsetEnvironment=WAYLAND_DISPLAY XDG_SESSION_TYPE',
       '--setenv=MOZ_ENABLE_WAYLAND=0',
+      // x11vnc takes no clipboard until it believes a desktop login is over: 45 s after the latest viewer
+      // connects when no window manager runs, as on Zivo's screens. Until then a paste from /browser control
+      // is dropped. Zivo hands its environment to x11vnc.
+      `--setenv=${CLIPBOARD_ENV}`,
       `--working-directory=${dir}`,
       `--setenv=PATH=${path}`,
       '--setenv=ZIVO_HOST=127.0.0.1',

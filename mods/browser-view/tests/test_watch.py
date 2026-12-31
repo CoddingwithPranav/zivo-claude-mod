@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -122,6 +123,11 @@ class ScreenTests(unittest.TestCase):
             (Path(root) / "self").mkdir()
             self.assertEqual(watch.port_of_profile("work", Path(root)), 5901)
             self.assertIsNone(watch.port_of_profile("other", Path(root)))
+
+    def test_port_of_cli_exits_1_for_a_profile_with_no_screen(self) -> None:
+        script = Path(watch.__file__)
+        done = subprocess.run([sys.executable, "-I", str(script), "--port-of", "no-such-profile-x9"], capture_output=True, text=True, timeout=20)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
 
     def test_prepare_clears_dead_watchers(self) -> None:
         with tempfile.TemporaryDirectory() as root:

@@ -5,6 +5,7 @@ import type { PageInfo, Picture, Render, Screen, Service, Step } from '../types'
 import {
   SERVER, clip, isBrowserTool, isSecure, pageOf, refsIn, shortUrl, summarize, tabsIn, toolOf, withoutRemote,
 } from './activity'
+import { MAIN_PORT, openControl } from './control'
 import { startWatcher, stopWatcher, tell } from './feed'
 import type { WatchEvent } from './feed'
 import { DEFAULT_CELL, fit, pixelsFor } from './fit'
@@ -220,6 +221,40 @@ const open = async ($: EngineInterface, isAsked: boolean) => {
   return opened
 }
 
+/** The VNC port of a profile's screen: the watcher reads it from that profile's Firefox. */
+const portOf = async ($: EngineInterface, profile: string): Promise<number | undefined> => {
+  const root = (await $.process.hookEnv())['CLAUDE_PLUGIN_ROOT'] ?? ''
+  const ran = await $.process.run(['python3', '-I', `${root}/hooks/watch.py`, '--port-of', profile], { timeoutMs: 5000 }).catch(() => null)
+  const port = ran !== null && ran.exitCode === 0 ? Number.parseInt(ran.stdout.trim(), 10) : Number.NaN
+  return Number.isInteger(port) && port > 0 ? port : undefined
+}
+
+/** `/browser control [profile]`: TigerVNC on the screen the pane shows, or on that profile's. */
+const control = async ($: EngineInterface, profile: string): Promise<string> => {
+  const inUse = (await read($, page)).profile
+  let port: number
+  if (profile !== '') {
+    const found = await portOf($, profile)
+    // The profile in use draws on the main screen; one opened alongside has a screen of its own.
+    if (found === undefined && profile !== inUse) {
+      return `Profile ${profile} has no screen open. Claude opens one with profiles(action="open", name="${profile}").`
+    }
+    port = found ?? MAIN_PORT
+  } else {
+    const watched = (await read($, screen)).port
+    port = watched > 0 ? watched : MAIN_PORT
+  }
+  const done = await openControl($, port)
+  const where = `screen :${99 + port - MAIN_PORT} (VNC ${port})`
+  if (done.state === 'failed') return `Could not open the controls for ${where}: ${done.detail}`
+  const lead = done.state === 'already'
+    ? `TigerVNC is already open on ${where}: switch to its window.`
+    : `TigerVNC is opening on ${where}. Click, type and paste there; Claude's own calls still go through Zivo.`
+  return [lead, 'Copying from the browser reaches your clipboard about 15 s after the window opens. Close the window when you are done.', done.note]
+    .filter(part => part !== '')
+    .join('\n')
+}
+
 const close = async ($: EngineInterface): Promise<void> => {
   await $.ui.close({ id: PANE })
   await stopWatcher($)
@@ -232,7 +267,7 @@ export const register: Register = (on, options) => {
   const settings = optionsOf(registered)
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'browser', description: 'Watch Zivo Browser live beside the chat: /browser [on|off|status]' })
+    await $.command.register({ name: 'browser', description: 'Watch Zivo Browser live beside the chat: /browser [on|off|status|control [profile]]' })
     void (async () => {
       await update($, browser, () => 'Firefox')
       const version = await firefoxVersion($)
@@ -252,7 +287,9 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e)) // a fault of the pane never stands between Claude and the browser
 
   on('command.run', { command: 'browser' }, async ($, e) => {
-    const word = e.args.trim().toLowerCase()
+    const [first = '', ...rest] = e.args.trim().split(/\s+/)
+    const word = first.toLowerCase()
+    if (word === 'control') return { text: await control($, rest.join(' ')) }
     if (word === 'off' || (word === '' && (await isPaneOpen($)))) {
       await close($)
       return { text: 'Browser pane closed. /browser opens it again.' }
@@ -270,7 +307,7 @@ export const register: Register = (on, options) => {
         ].join('\n'),
       }
     }
-    if (word !== '' && word !== 'on') return { text: 'Usage: /browser, /browser on, /browser off, /browser status' }
+    if (word !== '' && word !== 'on') return { text: 'Usage: /browser, /browser on, /browser off, /browser status, /browser control [profile]' }
     // Make sure the service runs: the person may have stopped it since the session began.
     const s = await read($, service)
     if (s.state !== 'up') {
@@ -281,7 +318,7 @@ export const register: Register = (on, options) => {
       })().catch(() => undefined)
     }
     const opened = await open($, true)
-    return { text: opened.isPlaced ? 'Watching the browser. It is view only: Claude drives, you watch.' : `Browser pane is waiting: ${opened.reason}` }
+    return { text: opened.isPlaced ? 'Watching the browser. It is view only: Claude drives, you watch. /browser control opens it in TigerVNC for you to use.' : `Browser pane is waiting: ${opened.reason}` }
   })
 
   // Claude's hands on the browser: listed as they happen, the page they land on read from the reply.

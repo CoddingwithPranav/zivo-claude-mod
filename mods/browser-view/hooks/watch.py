@@ -15,6 +15,8 @@ stdout, one JSON object a line:
   {"type": "down", "reason", "port"}                           no screen to read; retrying
   {"type": "error", "reason"}                                  a command it could not follow
 
+`watch.py --port-of NAME` prints the VNC port of that profile's screen instead, for /browser control.
+
 stdin, one JSON object a line (all optional):
   {"mode": "file" | "png" | "cells", "width": px, "height": px, "cols": n, "rows": n}
   {"fps": n}
@@ -444,7 +446,14 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=MAIN_PORT)
     parser.add_argument("--fps", type=float, default=10)
     parser.add_argument("--dir", default=f"/dev/shm/zivo-watch-{os.getuid()}")
+    parser.add_argument("--port-of", metavar="PROFILE", help="print the VNC port of PROFILE's screen and exit (1: none open)")
     args = parser.parse_args()
+    if args.port_of is not None:
+        port = port_of_profile(args.port_of)
+        if port is None:
+            sys.exit(1)
+        print(port)
+        return
     out = prepare(Path(args.dir))
     watcher = Watcher(args.host, args.port, out, args.fps)
 

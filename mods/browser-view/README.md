@@ -1,6 +1,6 @@
 # browser-view
 
-Watch [Zivo Browser](https://github.com/CoddingwithPranav/zivo-connectors) live in a pane beside the chat while Claude drives it. The pane is view only: Claude clicks and types, and you watch.
+Watch [Zivo Browser](https://github.com/CoddingwithPranav/zivo-connectors) live in a pane beside the chat while Claude drives it. The pane is view only: Claude clicks and types, and you watch. When a page needs you (a sign-in, a captcha), `/browser control` opens the same screen in TigerVNC, where you can click, type and paste.
 
 ```
 ╭ Browser ───────────────────────────────────────────╮
@@ -56,6 +56,7 @@ Watch [Zivo Browser](https://github.com/CoddingwithPranav/zivo-connectors) live 
 | `/browser` | open or close the pane |
 | `/browser on` / `/browser off` | open it, or close it |
 | `/browser status` | what runs: Zivo, the screen, how the picture is drawn, the page |
+| `/browser control [profile]` | open the screen the pane shows (or that profile's) in TigerVNC, to click, type and paste yourself |
 | `Ctrl+X` then arrows | resize the pane (Claude Code) |
 
 The pane opens by itself the first time Claude uses the browser (the `autoOpen` option). If you close it, it stays closed until you ask for it.
@@ -69,6 +70,15 @@ What the pane shows when there is no picture:
 | No screen to watch | Xvfb and x11vnc are not installed. Install them, then `systemctl --user restart zivo-browser` |
 | No browser window yet | Firefox is closed. It opens on Claude's next browser call, and Zivo closes it after 15 idle minutes |
 | Reconnecting to the browser screen… | Zivo restarted. The watcher retries by itself |
+
+## Using the browser yourself
+
+`/browser control` needs TigerVNC (`sudo pacman -S tigervnc`). It opens as its own window and stays open after Claude Code closes; close it when you are done. It joins the screen shared, so the pane keeps watching.
+
+- Paste: copy on your desktop, then Ctrl+V in the TigerVNC window. x11vnc on a screen without a window manager ignores pasted text for 45 s after a viewer connects, unless Zivo was started with `X11VNC_AVOID_WINDOWS=never`. The mod's unit has it; a Zivo started by an older version of the mod gets it at its next restart (`systemctl --user restart zivo-browser`, which closes Firefox).
+- Copying from the browser reaches your clipboard about 15 s after the window opens (x11vnc waits that long after a viewer connects).
+- Each of Zivo's tabs is a window of its own, and with no window manager they pile up: you see, and type into, the newest one.
+- Zivo's screen is 1280×900 and its windows 985 tall, so the bottom 85 px of a page is off screen: scroll to reach it.
 
 ## Options
 
@@ -87,7 +97,7 @@ Set them in `/plugin` → browser-view, or under `pluginConfigs` in settings.
 
 To stop the browser: `systemctl --user stop zivo-browser`. To have it start at login instead of on demand, write your own `~/.config/systemd/user/zivo-browser.service`. The mod starts that unit when it exists.
 
-Your own unit needs `UnsetEnvironment=WAYLAND_DISPLAY XDG_SESSION_TYPE` and `Environment=MOZ_ENABLE_WAYLAND=0`, as the mod's unit has. Under a Wayland desktop, x11vnc refuses to start, and Firefox could open on your real screen, where you could click it.
+Your own unit needs `UnsetEnvironment=WAYLAND_DISPLAY XDG_SESSION_TYPE`, `Environment=MOZ_ENABLE_WAYLAND=0` and `Environment=X11VNC_AVOID_WINDOWS=never`, as the mod's unit has. Under a Wayland desktop, x11vnc refuses to start, and Firefox could open on your real screen, where you could click it.
 
 ## Work on it
 
