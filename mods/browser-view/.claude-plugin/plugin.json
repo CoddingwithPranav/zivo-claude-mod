@@ -1,0 +1,78 @@
+{
+  "name": "browser-view",
+  "version": "0.1.0",
+  "description": "Watch Zivo Browser live in a pane beside the chat while Claude drives it: view only, with what Claude is doing",
+  "author": {
+    "name": "Pranav Mishra",
+    "url": "https://github.com/CoddingwithPranav"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "mcpServers": {
+    "zivo": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp"
+    }
+  },
+  "network": {
+    "hosts": [
+      "127.0.0.1:8765"
+    ]
+  },
+  "userConfig": {
+    "zivoDir": {
+      "type": "string",
+      "title": "Zivo checkout",
+      "description": "The zivo-connectors folder the local Zivo Browser runs from",
+      "default": "~/Documents/zivo-connectors"
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "Where the local Zivo Browser listens (127.0.0.1); the MCP address in plugin.json must match",
+      "default": 8765
+    },
+    "autoStart": {
+      "type": "boolean",
+      "title": "Start Zivo when needed",
+      "description": "Start Zivo Browser as a systemd user unit when Claude Code connects and it is not running",
+      "default": true
+    },
+    "autoOpen": {
+      "type": "boolean",
+      "title": "Open the pane by itself",
+      "description": "Open the browser pane when Claude first uses the browser in a session",
+      "default": true
+    },
+    "fps": {
+      "type": "number",
+      "title": "Frames a second",
+      "description": "How often the picture may change, 1 to 15",
+      "default": 10
+    },
+    "render": {
+      "type": "string",
+      "title": "Picture",
+      "description": "auto picks by terminal: file (kitty, Ghostty), png (tmux with passthrough, iTerm2), cells (anything else)",
+      "default": "auto",
+      "options": [
+        "auto",
+        "file",
+        "png",
+        "cells"
+      ]
+    },
+    "showTypedText": {
+      "type": "boolean",
+      "title": "Show typed text",
+      "description": "Show what Claude types into fields; off, only its length shows",
+      "default": false
+    },
+    "hideRemoteBrowser": {
+      "type": "boolean",
+      "title": "Hide the remote browser",
+      "description": "Keep the claude.ai Agentic Browser connector's tools from Claude in the CLI, so it uses the browser this pane shows",
+      "default": true
+    }
+  }
+}

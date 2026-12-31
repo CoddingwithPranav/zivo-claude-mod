@@ -7,6 +7,7 @@ Mods for [Claude Code](https://code.claude.com) in the terminal.
 | [image-peek](mods/image-peek) | Shows the images you paste as thumbnails above the prompt, and opens any of them full size |
 | [code-explorer](mods/code-explorer) | A file explorer beside the chat that shows, live, which files Claude reads and edits |
 | [lazygit](mods/lazygit) | `/lg` opens lazygit on the repository you are in |
+| [browser-view](mods/browser-view) | Watch Zivo Browser live beside the chat while Claude drives it, view only |
 
 ## Install
 
@@ -16,6 +17,7 @@ At the prompt of Claude Code, one line for each mod you want:
 /plugin install image-peek --marketplace CoddingwithPranav/zivo-claude-mod
 /plugin install code-explorer --marketplace CoddingwithPranav/zivo-claude-mod
 /plugin install lazygit --marketplace CoddingwithPranav/zivo-claude-mod
+/plugin install browser-view --marketplace CoddingwithPranav/zivo-claude-mod
 ```
 
 Or from a shell, `claude plugin install image-peek --marketplace CoddingwithPranav/zivo-claude-mod`.

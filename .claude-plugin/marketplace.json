@@ -17,6 +17,11 @@
       "name": "lazygit",
       "source": "./mods/lazygit",
       "description": "/lg opens lazygit on the repository you are in"
+    },
+    {
+      "name": "browser-view",
+      "source": "./mods/browser-view",
+      "description": "Watch Zivo Browser live in a pane beside the chat while Claude drives it: view only, with what Claude is doing"
     }
   ]
 }
